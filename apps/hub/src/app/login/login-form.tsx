@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button.tsx';
 import { TotpEnrolment } from '@/components/totp-enrolment.tsx';
 import { t } from '@/i18n/index.ts';
 import { authClient } from '@/lib/auth-client.ts';
+import { useHydrated } from '@/lib/use-hydrated.ts';
 import { browserFactorCall, submitBackup, submitEnrolToken, submitPassword, submitTotp } from '@/lib/factor-client.ts';
 
 type Step = 'password' | 'totp' | 'backup' | 'recover' | 'token' | 'enrol';
@@ -25,6 +26,7 @@ export function LoginForm({ resetLink = false }: { resetLink?: boolean }) {
   const [recoverEmail, setRecoverEmail] = useState('');
   const [enrolEmail, setEnrolEmail] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
+  const hydrated = useHydrated(), locked = busy || !hydrated;
 
   const done = (): void => { router.push('/account'); router.refresh(); };
   const go = (next: Step): void => { setStep(next); setError(null); };
@@ -106,9 +108,9 @@ export function LoginForm({ resetLink = false }: { resetLink?: boolean }) {
             <input className="gf-input" name="token" type="password" autoComplete="off" spellCheck={false} required />
           </label>
           {message}
-          <Button type="submit" disabled={busy}>{t.auth.tokenSubmit}</Button>
+          <Button type="submit" disabled={locked}>{t.auth.tokenSubmit}</Button>
         </form>
-        <Button variant="ghost" disabled={busy} onClick={() => go('password')}>{t.auth.backToPassword}</Button>
+        <Button variant="ghost" disabled={locked} onClick={() => go('password')}>{t.auth.backToPassword}</Button>
       </div>
     );
   }
@@ -122,10 +124,10 @@ export function LoginForm({ resetLink = false }: { resetLink?: boolean }) {
             <input className="gf-input" name="code" inputMode="numeric" autoComplete="one-time-code" required autoFocus />
           </label>
           {message}
-          <Button type="submit" disabled={busy}>{t.auth.totpSubmit}</Button>
+          <Button type="submit" disabled={locked}>{t.auth.totpSubmit}</Button>
         </form>
-        <Button variant="ghost" disabled={busy} onClick={() => go('backup')} data-testid="use-backup">{t.auth.useBackup}</Button>
-        <Button variant="ghost" disabled={busy} onClick={() => go('password')}>{t.auth.backToPassword}</Button>
+        <Button variant="ghost" disabled={locked} onClick={() => go('backup')} data-testid="use-backup">{t.auth.useBackup}</Button>
+        <Button variant="ghost" disabled={locked} onClick={() => go('password')}>{t.auth.backToPassword}</Button>
       </div>
     );
   }
@@ -143,9 +145,9 @@ export function LoginForm({ resetLink = false }: { resetLink?: boolean }) {
             <input className="gf-input" name="code" autoComplete="off" required />
           </label>
           {message}
-          <Button type="submit" disabled={busy}>{t.auth.recoverSubmit}</Button>
+          <Button type="submit" disabled={locked}>{t.auth.recoverSubmit}</Button>
         </form>
-        <Button variant="ghost" disabled={busy} onClick={() => go('password')}>{t.auth.backToPassword}</Button>
+        <Button variant="ghost" disabled={locked} onClick={() => go('password')}>{t.auth.backToPassword}</Button>
       </div>
     );
   }
@@ -162,14 +164,14 @@ export function LoginForm({ resetLink = false }: { resetLink?: boolean }) {
         </label>
         {notice && !error ? <p className="gf-login-message" role="status" data-testid="login-notice">{notice}</p> : null}
         {message}
-        <Button type="submit" disabled={busy}>{t.auth.submitLogin}</Button>
+        <Button type="submit" disabled={locked}>{t.auth.submitLogin}</Button>
       </form>
-      <Button variant="ghost" disabled={busy} onClick={() => void withPasskey()}>
+      <Button variant="ghost" disabled={locked} onClick={() => void withPasskey()}>
         <Icon name="user" />
         {t.auth.passkey}
       </Button>
-      <Button variant="ghost" disabled={busy} onClick={() => go('backup')} data-testid="open-backup">{t.auth.useBackup}</Button>
-      <Button variant="ghost" disabled={busy} onClick={() => go('token')} data-testid="open-token">{t.auth.haveToken}</Button>
+      <Button variant="ghost" disabled={locked} onClick={() => go('backup')} data-testid="open-backup">{t.auth.useBackup}</Button>
+      <Button variant="ghost" disabled={locked} onClick={() => go('token')} data-testid="open-token">{t.auth.haveToken}</Button>
       {resetLink ? <a className="gf-login-note" href="/account/reset-password">{t.auth.forgot}</a> : null}
     </div>
   );

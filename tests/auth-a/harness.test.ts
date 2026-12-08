@@ -198,7 +198,8 @@ async function descendantStopped(pid: number) {
       const stat = await readFile(`/proc/${pid}/stat`, 'utf8');
       return ['Z', 'X'].includes(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[0]!);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
+      // ESRCH - процесс исчез посреди чтения /proc: для "остановлен" это то же самое, что ENOENT.
+      if (['ENOENT', 'ESRCH'].includes((error as NodeJS.ErrnoException).code ?? '')) return true;
       throw error;
     }
   }, 'потомок всё ещё исполняется', 1000);

@@ -5,6 +5,7 @@ import { RecoveryCodes } from '@/components/recovery-codes.tsx';
 import { TotpEnrolment } from '@/components/totp-enrolment.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { t } from '@/i18n/index.ts';
+import { useHydrated } from '@/lib/use-hydrated.ts';
 import { browserFactorCall, panelFailureText } from '@/lib/factor-client.ts';
 
 /**
@@ -18,6 +19,7 @@ export function TotpPanel({ email, enabled, required }: { email: string; enabled
   const [error, setError] = useState<string | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const hydrated = useHydrated(), locked = busy || !hydrated;
   const relogin = (): void => { window.location.assign('/login'); };
 
   async function start(): Promise<void> {
@@ -48,9 +50,9 @@ export function TotpPanel({ email, enabled, required }: { email: string; enabled
         <TotpEnrolment email={email} withPassword={false} onDone={relogin} onCancel={() => setEnrolling(false)} />
       ) : (
         <div className="gf-row">
-          {!enabled ? <Button size="sm" disabled={busy} onClick={() => void start()} data-testid="totp-enable">{t.totp.enable}</Button> : null}
-          {enabled ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void rotate()}>{t.totp.rotate}</Button> : null}
-          {enabled && !required ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => void disable()}>{t.totp.disable}</Button> : null}
+          {!enabled ? <Button size="sm" disabled={locked} onClick={() => void start()} data-testid="totp-enable">{t.totp.enable}</Button> : null}
+          {enabled ? <Button size="sm" variant="outline" disabled={locked} onClick={() => void rotate()}>{t.totp.rotate}</Button> : null}
+          {enabled && !required ? <Button size="sm" variant="ghost" disabled={locked} onClick={() => void disable()}>{t.totp.disable}</Button> : null}
         </div>
       )}
       {enabled && required ? <p className="text-muted-foreground">{t.totp.required}</p> : null}

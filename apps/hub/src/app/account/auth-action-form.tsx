@@ -3,11 +3,13 @@ import { useRef, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { t } from '@/i18n/index.ts';
 import { CSRF_COOKIE, CSRF_HEADER } from '@/lib/csrf-names.ts';
+import { useHydrated } from '@/lib/use-hydrated.ts';
 
 export function AuthActionForm({ purpose, token, initialIntent }: { purpose: 'verify' | 'reset'; token?: string; initialIntent?: string }) {
   const [message, setMessage] = useState(''), [busy, setBusy] = useState(false);
   const [received, setReceived] = useState(false);
   const intent = useRef(initialIntent);
+  const hydrated = useHydrated(), locked = busy || !hydrated;
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); if (busy) return;
     if (token === undefined && !intent.current) { setMessage(t.mail.reload); return; }
@@ -32,8 +34,8 @@ export function AuthActionForm({ purpose, token, initialIntent }: { purpose: 've
  /></label> : null}
     {token !== undefined && purpose === 'reset' ? <label className="gf-field"><span>{t.auth.newPassword}</span>
       <input className="gf-input" name="password" type="password" required minLength={12} maxLength={128} autoComplete="new-password" /></label> : null}
-    <Button type="submit" disabled={busy}>{token === undefined ? (purpose === 'verify' ? t.mail.requestVerify : t.mail.requestReset) : purpose === 'verify' ? t.mail.confirmVerify : t.mail.saveNewPassword}</Button>
-    {received ? <Button type="button" variant="ghost" disabled={busy} onClick={() => window.location.assign(window.location.pathname)}>{t.mail.newLink}</Button> : null}
+    <Button type="submit" disabled={locked}>{token === undefined ? (purpose === 'verify' ? t.mail.requestVerify : t.mail.requestReset) : purpose === 'verify' ? t.mail.confirmVerify : t.mail.saveNewPassword}</Button>
+    {received ? <Button type="button" variant="ghost" disabled={locked} onClick={() => window.location.assign(window.location.pathname)}>{t.mail.newLink}</Button> : null}
     {message ? <p role="status" data-testid="mail-message">{message}</p> : null}
     <a href="/login">{t.mail.toLogin}</a>
   </form>;
