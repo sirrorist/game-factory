@@ -114,9 +114,16 @@ export async function startHub(opts: { port: number; dataDir: string; playPort: 
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
-  let log = '';
-  child.stdout?.on('data', (d) => (log += d));
-  child.stderr?.on('data', (d) => (log += d));
+  let log = '', tail = '';
+  // Строки "gf-auth:" (без значений: sqlstate и имя действия) - в вывод теста, иначе отказ B в CI виден только как тайм-аут страницы.
+  const surface = (d: Buffer | string): void => {
+    tail += d;
+    const lines = tail.split('\n');
+    tail = lines.pop() ?? '';
+    for (const line of lines) if (line.includes('gf-auth:')) console.error(`# хаб :${opts.port}: ${line}`);
+  };
+  child.stdout?.on('data', (d) => { log += d; surface(d); });
+  child.stderr?.on('data', (d) => { log += d; surface(d); });
 
   const origin = `http://localhost:${opts.port}`;
   const deadline = Date.now() + 30_000;
