@@ -191,6 +191,8 @@ export function prepareAuthDb(hubOrigin: string): Record<string, string> {
     run([join(db, 'admin.ts'), 'set-password', '--email', OWNER.email], { GF_ADMIN_PASSWORD_FILE: files.admin });
   }
   run([join(ROOT, 'tests/e2e/seed-auth.ts'), MEMBER.email, MEMBER.name, files.member, files.factorKey, files.totp, OWNER.email], {});
+  // Бюджеты B живут в базе и переживают прошлые файлы тестов: каждый файл начинает со свежих.
+  resetAuthBudgets();
   const url = new URL(owner);
   url.username = 'gf_hub';
   url.password = hubPassword;
@@ -214,4 +216,16 @@ export async function nextTotp(secret: string): Promise<string> {
   const ready = (step - FACTOR_POLICY.window) * FACTOR_POLICY.stepMs + 1000;
   if (Date.now() < ready) await new Promise((resolve) => setTimeout(resolve, ready - Date.now()));
   return totpCode(secret, step);
+}
+
+/**
+ * Свежие счётчики бюджета B (5 выдач контекстов входа на пользователя за 15 минут). Сценарий,
+ * которому нужно больше входов подряд, зовёт это до них: иначе сервер молча отказывает на шестом.
+ */
+export function resetAuthBudgets(): void {
+  const owner = process.env.GF_E2E_PG;
+  if (!owner) throw new Error('GF_E2E_PG не задан');
+  const r = spawnSync(process.execPath, [join(ROOT, 'tests/e2e/reset-budgets.ts')],
+    { cwd: join(ROOT, 'packages/db'), env: { ...process.env, GF_DATABASE_URL: owner }, encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`reset-budgets: ${r.stderr}${r.stdout}`);
 }

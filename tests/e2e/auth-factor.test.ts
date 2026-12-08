@@ -3,7 +3,7 @@
 // коду с новым паролем и новым секретом, отключение. Участник (developer) после теста - как до него:
 // пароль прежний, фактора нет (seed-auth.ts сверх этого сбрасывает фактор при каждом запуске).
 
-import { after, before, test } from 'node:test';
+import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Browser, Page } from 'playwright';
-import { buildData, close, freePort, launchBrowser, MEMBER, nextTotp, prepareAuthDb, startHub, startPlay, type Hub } from './helpers.ts';
+import { buildData, close, freePort, launchBrowser, MEMBER, nextTotp, prepareAuthDb, resetAuthBudgets, startHub, startPlay, type Hub } from './helpers.ts';
 import { t } from '../../apps/hub/src/i18n/index.ts';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
@@ -26,6 +26,9 @@ before(async () => {
   hub = await startHub({ port: hubPort, dataDir: data, playPort: play.port, env: prepareAuthDb(`http://localhost:${hubPort}`) });
   browser = await launchBrowser();
 });
+
+// Каждый сценарий - с полным бюджетом входов участника (5 за 15 минут): первый делает пять входов паролем подряд.
+beforeEach(() => resetAuthBudgets());
 
 after(async () => {
   await browser?.close();
