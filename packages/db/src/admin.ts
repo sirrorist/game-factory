@@ -3,6 +3,10 @@ import { retryTransaction } from './transaction.ts';
 //
 //   docker compose run --rm -it migrate node src/admin.ts create-owner --email <почта> --name <имя>
 //   docker compose run --rm -it migrate node src/admin.ts set-password --email <почта>
+//   docker compose run --rm -it migrate node src/admin.ts operator-enrol --email <почта> --reason <причина>
+//
+// `operator-enrol` - закрытый B (D-066): первая настройка owner, замена пароля, отзыв всех факторов;
+// печатает одноразовый enrol-токен на 5 минут (см. operator-enrol.ts, docs/OPERATIONS.md).
 //
 // Пароль - только скрытым вводом (правило кита: не в аргументах и не в переменных) или файлом
 // GF_ADMIN_PASSWORD_FILE (e2e). Регистрации через хаб нет (D-047, Р3): владелец - только отсюда,
@@ -20,6 +24,7 @@ import { account, createDb, databaseUrl, passkey, session, user, type AnyDb } fr
 import { MIN_PASSWORD_LENGTH } from './policy.ts';
 import { accessActorContext, bootstrapOwner, changeUserAccess, lockAccessChanges } from './access.ts';
 import { isUserRole, isUserStatus } from './access-policy.ts';
+import { ENROL_TOKEN_MINUTES, operatorEnrol } from './operator-enrol.ts';
 
 export { MIN_PASSWORD_LENGTH };
 const SCRYPT = { N: 16384, r: 16, p: 1, dkLen: 64 };
@@ -133,8 +138,8 @@ function arg(args: string[], name: string): string {
 
 async function main(argv: string[]): Promise<void> {
   const [cmd, ...args] = argv;
-  if (!['create-owner', 'set-password', 'bootstrap-owner', 'set-access'].includes(cmd ?? '')) {
-    throw new Error('команды: create-owner | set-password | bootstrap-owner | set-access; учётка задаётся --email');
+  if (!['create-owner', 'set-password', 'bootstrap-owner', 'set-access', 'operator-enrol'].includes(cmd ?? '')) {
+    throw new Error('команды: create-owner | set-password | bootstrap-owner | set-access | operator-enrol; учётка задаётся --email');
   }
   const email = arg(args, 'email').trim().toLowerCase();
   const name = cmd === 'create-owner' ? arg(args, 'name') : '';
@@ -144,12 +149,16 @@ async function main(argv: string[]): Promise<void> {
   const status = args.includes('--status') ? arg(args, 'status') : undefined;
   if (role !== undefined && !isUserRole(role)) throw new Error('неизвестная роль');
   if (status !== undefined && !isUserStatus(status)) throw new Error('неизвестный статус');
-  const reason = cmd === 'bootstrap-owner' || cmd === 'set-access' ? arg(args, 'reason') : '';
-  const password = cmd === 'create-owner' || cmd === 'set-password' ? await readPassword() : '';
+  const reason = cmd === 'bootstrap-owner' || cmd === 'set-access' || cmd === 'operator-enrol' ? arg(args, 'reason') : '';
+  const password = cmd === 'create-owner' || cmd === 'set-password' || cmd === 'operator-enrol' ? await readPassword() : '';
   const { db, close } = createDb(url);
   try {
-    if (cmd === 'create-owner') console.log(`владелец заведён: ${email} (${await createOwner(db, email, name, password)})`);
-    else if (cmd === 'set-password') {
+    if (cmd === 'create-owner') console.log(`владелец заведён: ${email} (${await createOwner(db, email, name, password)}); входит только через B - первая настройка: operator-enrol`);
+    else if (cmd === 'operator-enrol') {
+      const { token } = await operatorEnrol(db, { email, password, reason }, hashPassword);
+      console.log(`B: пароль заменён, все факторы, passkey и сессии отозваны: ${email}`);
+      console.log(`enrol-токен (одноразовый, ${ENROL_TOKEN_MINUTES} минут, показан один раз): ${token}`);
+    } else if (cmd === 'set-password') {
       await setPassword(db, email, password);
       console.log(`пароль сменён: ${email}; сессии и passkey сброшены - войти паролем, passkey добавить заново`);
     } else {

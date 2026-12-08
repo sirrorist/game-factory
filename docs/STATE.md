@@ -36,10 +36,10 @@ worktree (D-068); worktree `gf-superwalk` - смесь Codex, `prunable` (П-077
 
 ## Что НЕ проверено
 
-- Слитое состояние: `test:db`, `hub:build`, e2e - только CI; числа typecheck/unit/lint - в CHANGELOG.
+- Слитое состояние: `test:db`, `hub:build`, e2e - только CI. Скрипта `lint` в проекте нет.
 - Различимость по времени ответов `sign-in/email` на нативном Postgres не мерилась.
 - UI нет: в `auth` owner/admin входят только через API B; экран входа, включение TOTP, показ кодов,
-  восстановление - не написаны. Аварийный CLI (`gf_b_operator_enrol`) - в работе (G3, 12-08).
+  восстановление - не написаны. Аварийный CLI `operator-enrol` написан (12-08), живьём и на нативном Postgres не гонялся.
 - Миграция 0004 правилась на месте - применялась только в CI (предположение).
 - Лимит Traefik перед анонимными действиями B; один ли `passwordGuard` в собранном хабе; fail2ban
   не ловит `gf-auth: смена пароля отклонена` и `gf-auth: действия B не настроены`.
@@ -65,8 +65,9 @@ worktree (D-068); worktree `gf-superwalk` - смесь Codex, `prunable` (П-077
 
 ## Следующий шаг
 
-1. Аварийный CLI `gf_b_operator_enrol` (G3): первая настройка owner, замена пароля, отзыв факторов.
-2. Пуш `auth` - CI прогонит `test:db` на нативном Postgres.
+1. Пуш `auth` - CI прогонит `test:db` на нативном Postgres; ревью роли "Безопасность" на `operator-enrol`
+   (12-08 она не запустилась: нет инструкции роли в ките).
+2. Как пользоваться CLI - `docs/OPERATIONS.md`, раздел про закрытый B.
 3. UI: экран входа через B (пароль -> TOTP) вместо `signIn.email` для всех, включение TOTP, показ
    кодов один раз, восстановление с новым паролем (`Popup` из `components/ui/popup.tsx`);
    подтверждение email и сброс пароля (решение владельца 12-08).
@@ -84,7 +85,7 @@ worktree (D-068); worktree `gf-superwalk` - смесь Codex, `prunable` (П-077
 
 Начать с навыка `session-start`, закончить - `handover`. Работа по авторизации - в ветке `auth`
 (worktree `../gf-auth`); `session-start` сверяет `auth` с `origin/auth`. Ожидаемое после
-`pnpm install --frozen-lockfile`: числа проверок слитого состояния - в записи CHANGELOG 2026-12-08.
+`pnpm install --frozen-lockfile`: typecheck 0, `pnpm test` 446 (локально один красный - `tools/public-repo.test.ts`, EACCES на файле среды `.claude/launch.json`; в CI должно быть 446/446 - предположение).
 Git на время работы оркестра ведёт агент по "да" оркестра; `main` и `dev` не трогать, PR не создавать.
 
 Контекст решений, который легко потерять:
