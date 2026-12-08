@@ -35,7 +35,12 @@ jobs:
           head -c 24 /dev/urandom | base64 > deploy/secrets/db_password
           head -c 24 /dev/urandom | base64 > deploy/secrets/db_hub_password
           head -c 48 /dev/urandom | base64 > deploy/secrets/auth_secret
-          chmod 0644 deploy/secrets/db_password deploy/secrets/db_hub_password deploy/secrets/auth_secret
+          head -c 24 /dev/urandom | base64 > deploy/secrets/db_auth_password
+          # Ключи AES-256-GCM - ровно 32 случайных байта, не текст.
+          head -c 32 /dev/urandom > deploy/secrets/auth_factor_key
+          head -c 32 /dev/urandom > deploy/secrets/auth_mail_key
+          chmod 0644 deploy/secrets/db_password deploy/secrets/db_hub_password deploy/secrets/auth_secret \
+            deploy/secrets/db_auth_password deploy/secrets/auth_factor_key deploy/secrets/auth_mail_key
           GF_IMAGE_TAG=ci docker compose -f deploy/compose.prod.yml --profile publish config --quiet
 
       # Публикатор прода: второй прогон в тот же том - "без изменений", а не отказ (D-034).
