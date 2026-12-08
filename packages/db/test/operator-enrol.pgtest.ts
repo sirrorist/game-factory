@@ -63,7 +63,7 @@ test('operator-enrol: неизвестная и неактивная учётк�
 });
 
 test('operator-enrol: журнал доступа - одно событие actor=operator с причиной из --reason, поколение +1, system нет', async () => {
-  const id = await createOwner(db, 'audit@test', 'Аудит', 'old correct horse battery');
+  const id = await createOwner(db, 'audit@test', 'Журнал', 'old correct horse battery');
   const before = (await db.select().from(user).where(eq(user.id, id)))[0]!.securityGeneration;
   const mark = (await db.select().from(accessEvents).where(eq(accessEvents.targetUserId, id))).length;
   await operatorEnrol(db, { email: 'audit@test', password: PASSWORD, reason: 'Проверка журнала' }, hashPassword);
