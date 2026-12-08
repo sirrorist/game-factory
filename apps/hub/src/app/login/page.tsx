@@ -5,6 +5,7 @@ import { FirstScreen } from '@/components/first-screen.tsx';
 import { buttonVariants } from '@/components/ui/button.tsx';
 import { hubAuth } from '@/lib/auth.ts';
 import { currentUser } from '@/lib/session.ts';
+import { t } from '@/i18n/index.ts';
 import { LoginForm } from './login-form.tsx';
 
 export const metadata: Metadata = { title: 'Вход' };
@@ -16,18 +17,18 @@ export default async function LoginPage() {
     <FirstScreen>
       <div className="gf-login-page">
         <header className="gf-login-heading">
-          <h1 className="font-display text-3xl font-bold tracking-tight">Вход</h1>
+          <h1 className="font-display text-3xl font-bold tracking-tight">{t.auth.loginTitle}</h1>
           <p className="text-muted-foreground">
-            Пока входит только владелец хаба.
+            {t.auth.loginLead}
           </p>
           <p className="gf-login-note text-muted-foreground">
-            Играть можно без входа. Рекорды и сохранения останутся в этом браузере.
+            {t.auth.loginNote}
           </p>
         </header>
-        {hubAuth() ? <LoginForm /> : (
+        {hubAuth() ? <LoginForm resetLink={process.env.GF_AUTH_ACTIONS_ENABLED === 'closed-test'} /> : (
           <div className="gf-login-unavailable">
-            <p className="text-muted-foreground" role="status">Вход сейчас недоступен. Попробуй позже.</p>
-            <Link href="/" className={buttonVariants({ variant: 'outline' })}>Перейти в каталог</Link>
+            <p className="text-muted-foreground" role="status">{t.auth.loginUnavailable}</p>
+            <Link href="/" className={buttonVariants({ variant: 'outline' })}>{t.auth.toCatalog}</Link>
           </div>
         )}
       </div>

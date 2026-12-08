@@ -30,6 +30,9 @@ try {
     await tx.insert(user).values({ id, email: memberEmail, name: memberName, emailVerified: true, role: 'developer' });
     await tx.insert(account).values({ id: randomBytes(24).toString('base64url'), accountId: id, providerId: 'credential', userId: id, password: hash });
   });
+  // TOTP участника заводит и снимает e2e включения (auth-factor.test.ts): каждый запуск начинает без него.
+  const [member] = await db.select({ id: user.id }).from(user).where(eq(user.email, memberEmail));
+  if (member) await db.delete(authFactors).where(eq(authFactors.userId, member.id));
   const [owner] = await db.select({ id: user.id }).from(user).where(eq(user.email, ownerEmail));
   if (!owner) throw new Error('seed-auth: владельца нет');
   const keys = factorKeys([readFileSync(keyFile)]), factorId = randomUUID();

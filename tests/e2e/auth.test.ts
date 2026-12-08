@@ -1,6 +1,6 @@
 // Вход в хаб (слайс 1.2, критерии спецификации этапа 1; B - D-066): вход и выход, атрибуты куки,
 // CSRF в proxy.ts, кука без `__Host-` не принимается, лимит пароля, passkey - на учётке developer;
-// владелец входит только паролем и TOTP через /api/account/security, форма его одним паролем не пускает.
+// владелец входит через экран входа B: пароль, затем код TOTP (форма Better Auth его не пускает).
 // Хаб - настоящая сборка с настоящим Postgres (GF_E2E_PG) и ролью gf_hub.
 
 import { after, before, test } from 'node:test';
@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import type { Server } from 'node:http';
 import type { Browser } from 'playwright';
 import { buildData, close, freePort, gameVersion, launchBrowser, MEMBER, OWNER, OWNER_TOTP, prepareAuthDb, startHub, startPlay, type Hub } from './helpers.ts';
+import { t } from '../../apps/hub/src/i18n/index.ts';
 import { totpCode } from '../../packages/db/src/auth-factor-crypto.ts';
 
 let hub: Hub;
@@ -80,6 +81,18 @@ async function ownerSignIn(): Promise<string> {
   return value(raw);
 }
 
+/** Вход владельца через экран входа хаба: пароль, затем код TOTP; кука сессии ставится ответом хаба. */
+async function ownerUiLogin(page: import('playwright').Page): Promise<void> {
+  await page.goto(`${hub.origin}/login`);
+  await page.getByLabel('Почта').fill(OWNER.email);
+  await page.getByLabel('Пароль').fill(OWNER.password);
+  await page.getByRole('button', { name: 'Войти', exact: true }).click();
+  await page.getByTestId('totp-form').waitFor();
+  await page.getByLabel('Код', { exact: true }).fill(ownerCode());
+  await page.getByRole('button', { name: 'Продолжить' }).click();
+  await page.waitForURL(`${hub.origin}/account`);
+}
+
 async function whoAmI(cookie: string): Promise<string | null> {
   const r = await fetch(`${hub.origin}/api/auth/get-session`, { headers: { cookie } });
   const body = (await r.json()) as { user?: { email: string } } | null;
@@ -106,17 +119,46 @@ test('вход и выход через форму: имя в шапке, стр
   await page.close();
 });
 
-test('владелец: форма одним паролем не пускает (как неверный пароль), B паролем и TOTP - пускает', async () => {
+test('владелец: форма Better Auth одним паролем не пускает, экран входа - паролем и TOTP - пускает', async () => {
+  assert.equal((await apiSignIn(OWNER.password, '198.51.100.249', OWNER.email)).session, undefined);
+  assert.equal(await whoAmI(`__Host-gf-session=${await ownerSignIn()}`), OWNER.email, 'B через API');
+  const page = await browser.newPage();
+  await ownerUiLogin(page);
+  assert.equal(await page.getByTestId('account-email').textContent(), OWNER.email);
+  assert.equal(await page.getByTestId('totp-state').textContent(), t.totp.stateOn);
+  // Фактор обязателен владельцу: отключить нельзя - кнопки нет.
+  assert.equal(await page.getByRole('button', { name: t.totp.disable }).count(), 0);
+  await page.close();
+});
+
+test('владелец: неверный код TOTP - возврат к шагу пароля с сообщением, сессии нет', async () => {
   const page = await browser.newPage();
   await page.goto(`${hub.origin}/login`);
   await page.getByLabel('Почта').fill(OWNER.email);
   await page.getByLabel('Пароль').fill(OWNER.password);
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
-  assert.match((await page.getByTestId('login-error').textContent()) ?? '', /Неверная почта или пароль/);
+  await page.getByTestId('totp-form').waitFor();
+  await page.getByLabel('Код', { exact: true }).fill('000000');
+  await page.getByRole('button', { name: 'Продолжить' }).click();
+  await page.getByTestId('login-form').waitFor();
+  assert.match((await page.getByTestId('login-error').textContent()) ?? '', new RegExp(t.auth.totpExpired.slice(0, 12)));
   assert.equal(new URL(page.url()).pathname, '/login');
   await page.close();
-  assert.equal((await apiSignIn(OWNER.password, '198.51.100.249', OWNER.email)).session, undefined);
-  assert.equal(await whoAmI(`__Host-gf-session=${await ownerSignIn()}`), OWNER.email);
+});
+
+test('неизвестная почта и неверный пароль на экране входа - один и тот же текст', async () => {
+  const page = await browser.newPage();
+  const texts: string[] = [];
+  for (const email of [OWNER.email, 'nobody@e2e.test']) {
+    await page.goto(`${hub.origin}/login`);
+    await page.getByLabel('Почта').fill(email);
+    await page.getByLabel('Пароль').fill('совсем не тот пароль');
+    await page.getByRole('button', { name: 'Войти', exact: true }).click();
+    texts.push((await page.getByTestId('login-error').textContent()) ?? '');
+  }
+  assert.equal(texts[0], texts[1]);
+  assert.match(texts[0]!, /Неверная почта или пароль/);
+  await page.close();
 });
 
 test('владельцу после входа видны пререлизы (до 1.0.0) с меткой и Web kit; после выхода - снова нет (D-060)', async () => {
@@ -124,16 +166,7 @@ test('владельцу после входа видны пререлизы (д
   assert.match(gameVersion(id), /^0\./, `${id}: уже не пререлиз - взять другую игру`);
   const context = await browser.newContext();
   const page = await context.newPage();
-  // Экрана входа B ещё нет: страница хаба сама зовёт маршрут B, куки ставит ответ хаба
-  // (подставить __Host- куку через addCookies на http://localhost Chromium не даёт).
-  await page.goto(`${hub.origin}/login`);
-  const statuses = await page.evaluate(async ({ email, password, code }) => {
-    const csrf = document.cookie.split('; ').find((c) => c.startsWith('__Host-gf-csrf='))!.slice('__Host-gf-csrf='.length);
-    const post = (action: string, body: object) => fetch(`/api/account/security/${action}`, {
-      method: 'POST', headers: { 'content-type': 'application/json', 'x-gf-csrf': csrf }, body: JSON.stringify(body) });
-    return [(await post('password', { email, password })).status, (await post('totp', { code })).status];
-  }, { email: OWNER.email, password: OWNER.password, code: ownerCode() });
-  assert.deepEqual(statuses, [200, 200]);
+  await ownerUiLogin(page);
   await page.goto(`${hub.origin}/account`);
   assert.equal(await page.getByTestId('account-email').textContent(), OWNER.email);
 

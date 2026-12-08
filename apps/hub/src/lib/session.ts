@@ -11,6 +11,7 @@ export interface HubUser {
   id: string;
   name: string;
   email: string;
+  emailVerified: boolean;
   role: UserRole;
   status: 'active';
 }
@@ -22,7 +23,7 @@ export const currentUser = cache(async (): Promise<HubUser | null> => {
   const db = hubDb();
   if (!db) return null;
   const current = (await sessionAccess(auth, db, await headers()))?.user;
-  return current ? { id: current.id, name: current.name, email: current.email, role: current.role, status: 'active' } : null;
+  return current ? { id: current.id, name: current.name, email: current.email, emailVerified: current.emailVerified, role: current.role, status: 'active' } : null;
 });
 
 /** Владение играми/отдельные допуски пререлизов подключаются в 2А-04. */
