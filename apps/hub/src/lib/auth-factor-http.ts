@@ -50,6 +50,8 @@ export function factorHttp(deps:{enabled:boolean;origin:string;secret:string;con
         const result=await deps.control.password(input.email!,input.password!,source,old),subject=guardSubject(input.email);
         if(!result){const ban=guard.fail(source,Date.now(),subject);console.warn(`gf-auth: вход отклонён ip=${clientIp(req.headers)} причина=пароль${ban?` бан=${ban.bannedForS}с`:''}`);return fail();}
         guard.success(source,subject);
+        // Верный пароль, но бюджет выдачи входов исчерпан: это видит только знающий пароль, перебору учёток не помогает.
+        if(result.kind==='limited'){const res=reply({code:'account_limited',retryAfter:result.retryAfterS},429);res.headers.set('retry-after',String(result.retryAfterS));return res;}
         if(result.kind==='denied')return fail();
         return result.kind==='totp'?reply({code:'totp_required'},200,[cookie(FACTOR_CONTEXT_COOKIE,result.cookie)])
           :reply({code:'ok'},200,[await signedSessionCookie(result.session.token,deps.secret),clear(FACTOR_CONTEXT_COOKIE)]);

@@ -109,6 +109,7 @@ export async function ensureHubRole(db: Exec, password: string): Promise<void> {
 const B_WRITERS = [
   'gf_b_reserve(text,text,text)',
   'gf_b_password_context(text,integer,text,text,text,text,text,text,text)',
+  'gf_b_issue_wait(text,text,text)',
   'gf_b_totp_login(text,text,text,text,bigint,text,text,text)',
   'gf_b_snapshot(text,text)',
   'gf_b_password_login(text,text,text,text)',

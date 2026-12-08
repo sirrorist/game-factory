@@ -36,6 +36,13 @@
       "when": 1793869268819,
       "tag": "0004_auth_factors",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796707810552,
+      "tag": "0005_auth_password_gate",
+      "breakpoints": true
     }
   ]
 }

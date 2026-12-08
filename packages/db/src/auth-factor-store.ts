@@ -50,6 +50,10 @@ export function factorStore(db: AnyDb) {
     required(userId: string): Promise<boolean> {
       return factorRequired(db, userId);
     },
+    /** Секунды до снятия исчерпанного бюджета выдачи контекстов (0 - бюджет не исчерпан); только чтение. */
+    issueWait(userId: string, purpose: 'login' | 'reauth' | 'password', sourceHash: string): Promise<number> {
+      return factorResult<number>(db, sql`select public.gf_b_issue_wait(${userId},${purpose},${sourceHash}) as value`);
+    },
     passwordContext(s: FactorSnapshot, hash: string, purpose: 'login' | 'reauth' | 'password',
       original: { id: string; bearer: string } | null, sourceHash: string): Promise<boolean> {
       return factorResult(db, sql`select public.gf_b_password_context(${s.user.id},${s.user.security_generation},

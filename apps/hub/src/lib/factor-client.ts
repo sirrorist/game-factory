@@ -4,7 +4,7 @@
 import { t } from '../i18n/index.ts';
 import { CSRF_COOKIE, CSRF_HEADER } from './csrf-names.ts';
 
-export interface FactorReply { status: number; code?: string; secret?: string; email?: string; codes?: string[]; warning?: string }
+export interface FactorReply { status: number; code?: string; retryAfter?: number; secret?: string; email?: string; codes?: string[]; warning?: string }
 export type FactorCall = (action: string, body: Record<string, string>) => Promise<FactorReply>;
 
 export function csrfFromCookie(cookie: string): string {
@@ -29,6 +29,10 @@ export function browserFactorCall(fetchImpl: typeof fetch = fetch, cookie: () =>
 
 /** Один текст на неверные данные, лимит, недоступность и сеть; "неверно" - всегда одна фраза. */
 export function failureText(reply: FactorReply, invalid: string = t.auth.errorInvalid): string {
+  if (reply.status === 429 && reply.code === 'account_limited') {
+    const minutes = Math.max(1, Math.ceil((typeof reply.retryAfter === 'number' && reply.retryAfter > 0 ? reply.retryAfter : 60) / 60));
+    return t.auth.errorAccountLimited.replace('{n}', String(minutes));
+  }
   if (reply.status === 429) return t.auth.errorLimited;
   if (reply.status === 503) return t.auth.errorUnavailable;
   if (reply.status === 0) return t.auth.errorNetwork;

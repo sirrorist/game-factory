@@ -33,7 +33,11 @@ export function factorController(store: FactorStore, keys: FactorKeys) {
       if (original && (await store.access(original.id,original.bearer))?.userId !== snapshot.user.id) return { kind: 'denied' as const };
       const cookie = randomBearer(), hash = bearerHash(cookie);
       const purpose = original ? snapshot.required ? 'reauth' : 'password' : 'login';
-      if (!await store.passwordContext(snapshot,hash,purpose,original,bearerHash(source))) return { kind: 'denied' as const };
+      if (!await store.passwordContext(snapshot,hash,purpose,original,bearerHash(source))) {
+        // Пароль уже верен: исчерпание бюджета выдачи - отдельный исход (429), прочие отказы - 'denied'.
+        const retryAfterS = await store.issueWait(snapshot.user.id,purpose,bearerHash(source));
+        return retryAfterS > 0 ? { kind: 'limited' as const, retryAfterS } : { kind: 'denied' as const };
+      }
       if (snapshot.required) return { kind: 'totp' as const, cookie };
       const session = await store.passwordLogin(hash,newSession());
       return session ? { kind: 'session' as const, session } : { kind: 'denied' as const };

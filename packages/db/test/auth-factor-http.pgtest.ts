@@ -157,3 +157,47 @@ test('B HTTP: вход в свою учётку не обнуляет переб
   const banned=await change(password);assert.equal(banned.status,429,'после пяти неверных старых паролей - бан, даже с верным');
   assert.ok(Number(banned.headers.get('retry-after'))>0);
 });
+
+// Исчерпание бюджета выдачи входов (5 на пользователя за 15 минут): отдельный исход 429 после ВЕРНОГО пароля
+// (миграция 0005, gf_b_issue_wait). Неверные пароли в бюджет не попадают: учётку ими не запереть.
+const outcome=async(r:Response)=>({status:r.status,body:await r.json() as {code:string;retryAfter?:number},retry:r.headers.get('retry-after'),cookie:r.headers.get('set-cookie')});
+
+test('B HTTP: шестой вход с верным паролем за 15 минут - 429 account_limited с Retry-After, а не 401; контекста и сессии нет',async()=>{
+  const f=await fixture();
+  for(let i=0;i<5;i++)assert.equal((await f.handle(request({email:f.email,password},{cookie:'',ip:`192.0.2.${100+i}`}),'password')).status,200);
+  const contexts=async()=>Number((await pg.query<{n:string}>(`select count(*) n from auth_private.contexts where user_id=$1`,[f.id])).rows[0]!.n);
+  const before=await contexts();
+  const sixth=await outcome(await f.handle(request({email:f.email,password},{cookie:'',ip:'192.0.2.110'}),'password'));
+  assert.equal(sixth.status,429);assert.equal(sixth.body.code,'account_limited');
+  assert.ok(sixth.body.retryAfter!>0&&sixth.body.retryAfter!<=900);assert.equal(sixth.retry,String(sixth.body.retryAfter));
+  assert.equal(sixth.cookie,null);assert.equal(await contexts(),before,'новый контекст не выдан');
+  assert.equal((await db.select().from(session).where(eq(session.userId,f.id))).length,0);
+  // Верный пароль не засчитан как неудача адреса: бана нет.
+  assert.equal(f.guard.check(ipKey('192.0.2.110')).banned,false);
+  // Неверный пароль на ту же почту при исчерпанном бюджете - обычный 401: исчерпание видит лишь знающий пароль.
+  assert.equal((await outcome(await f.handle(request({email:f.email,password:'мимо'},{cookie:'',ip:'192.0.2.111'}),'password'))).status,401);
+  // Чужая учётка не задета.
+  const other=await fixture();
+  assert.equal((await other.handle(request({email:other.email,password},{cookie:'',ip:'192.0.2.112'}),'password')).status,200);
+});
+
+test('B HTTP: пять неверных паролей на чужую почту с разных адресов учётку не запирают - верный вход проходит; неизвестная почта - тот же 401',async()=>{
+  const f=await fixture(),unknown=`nobody-${randomUUID()}@example.test`;
+  for(let i=0;i<8;i++) {
+    assert.equal((await f.handle(request({email:f.email,password:'x'+i},{cookie:'',ip:`192.0.2.${120+i}`}),'password')).status,401);
+    assert.equal((await f.handle(request({email:unknown,password:'x'+i},{cookie:'',ip:`192.0.2.${140+i}`}),'password')).status,401);
+  }
+  assert.equal((await f.handle(request({email:f.email,password},{cookie:'',ip:'192.0.2.160'}),'password')).status,200);
+  const counted=await pg.query(`select 1 from auth_private.counters where key like '%'||$1||'%'`,[unknown]);
+  assert.equal(counted.rows.length,0,'неизвестная почта нигде не считается');
+});
+
+test('gf_b_issue_wait: только чтение; мусорный ввод - 0; срок убывает от старейшей отметки',async()=>{
+  const f=await fixture(),store=factorStore(db),source=bearerHash('src-'+f.id);
+  assert.equal(await store.issueWait(f.id,'login',source),0);
+  assert.equal(await store.issueWait(f.id,'nope' as 'login',source),0);
+  assert.equal(await store.issueWait(f.id,'login','не хеш'),0);
+  const before=(await pg.query(`select count(*) n from auth_private.counters`)).rows[0];
+  await store.issueWait(f.id,'login',source);
+  assert.deepEqual((await pg.query(`select count(*) n from auth_private.counters`)).rows[0],before,'процедура ничего не пишет');
+});
