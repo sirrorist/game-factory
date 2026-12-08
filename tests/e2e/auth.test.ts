@@ -7,9 +7,8 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Server } from 'node:http';
 import type { Browser } from 'playwright';
-import { buildData, close, freePort, gameVersion, launchBrowser, MEMBER, OWNER, OWNER_TOTP, prepareAuthDb, startHub, startPlay, type Hub } from './helpers.ts';
+import { buildData, close, freePort, gameVersion, launchBrowser, MEMBER, OWNER, nextTotp, OWNER_TOTP, prepareAuthDb, startHub, startPlay, type Hub } from './helpers.ts';
 import { t } from '../../apps/hub/src/i18n/index.ts';
-import { totpCode } from '../../packages/db/src/auth-factor-crypto.ts';
 
 let hub: Hub;
 let play: { server: Server; port: number };
@@ -54,13 +53,8 @@ async function apiSignIn(password = MEMBER.password, ip = `198.51.100.${nextIp++
   return { status: r.status, csrf, session: raw ? value(raw) : undefined, raw };
 }
 
-/** Код TOTP владельца: код одного шага B принимает один раз, второй вход - следующим шагом (окно пускает). */
-let lastStep = -1;
-function ownerCode(): string {
-  const step = Math.max(Math.floor(Date.now() / 30000), lastStep + 1);
-  lastStep = step;
-  return totpCode(OWNER_TOTP, step);
-}
+/** Код TOTP владельца: код одного шага B принимает один раз, следующий вход - следующим шагом (см. nextTotp). */
+const ownerCode = (): Promise<string> => nextTotp(OWNER_TOTP);
 
 /** Вход владельца через B из Node: пароль, затем TOTP; возвращает значение куки сессии. */
 async function ownerSignIn(): Promise<string> {
@@ -74,7 +68,7 @@ async function ownerSignIn(): Promise<string> {
   assert.deepEqual(await first.json(), { code: 'totp_required' }, 'B: пароль владельца - только шаг к TOTP');
   const context = setCookies(first).get('__Host-gf-factor-context');
   assert.ok(context, 'B: нет куки контекста');
-  const second = await post('totp', { code: ownerCode() }, `__Host-gf-factor-context=${value(context)}`);
+  const second = await post('totp', { code: await ownerCode() }, `__Host-gf-factor-context=${value(context)}`);
   assert.equal(second.status, 200, await second.clone().text());
   const raw = setCookies(second).get('__Host-gf-session');
   assert.ok(raw, 'B: нет куки сессии');
@@ -88,7 +82,7 @@ async function ownerUiLogin(page: import('playwright').Page): Promise<void> {
   await page.getByLabel('Пароль').fill(OWNER.password);
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
   await page.getByTestId('totp-form').waitFor();
-  await page.getByLabel('Код', { exact: true }).fill(ownerCode());
+  await page.getByLabel('Код', { exact: true }).fill(await ownerCode());
   await page.getByRole('button', { name: 'Продолжить' }).click();
   await page.waitForURL(`${hub.origin}/account`);
 }

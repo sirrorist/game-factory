@@ -76,6 +76,8 @@ test('на входе есть ссылка "Забыли пароль?", у п�
   await page.getByRole('button', { name: t.auth.submitLogin, exact: true }).click();
   await page.waitForURL(`${hub.origin}/account`);
   assert.equal(await page.getByTestId('email-unverified').count(), 0);
+  // Подсказка в свёрнутой панели (aria-hidden): пользователь её раскрывает, и только тогда ссылка доступна.
+  await page.getByRole('button', { name: t.mail.changePassword }).click();
   assert.equal(await page.getByRole('link', { name: t.mail.passwordHelpLink }).count(), 1);
   await page.close();
 });

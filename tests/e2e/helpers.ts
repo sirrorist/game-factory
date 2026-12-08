@@ -10,7 +10,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPlayServer } from '../../apps/play-server/src/server.ts';
-import { totpSecret } from '../../packages/db/src/auth-factor-crypto.ts';
+import { FACTOR_POLICY, totpCode, totpSecret } from '../../packages/db/src/auth-factor-crypto.ts';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
 
@@ -200,4 +200,18 @@ export function prepareAuthDb(hubOrigin: string): Record<string, string> {
   authUrl.password = authPassword;
   return { GF_DATABASE_URL: url.toString(), GF_HUB_ORIGIN: hubOrigin, GF_AUTH_SECRET_FILE: files.secret,
     GF_AUTH_FACTOR_KEY_FILE: files.factorKey, GF_AUTH_DATABASE_URL: authUrl.toString() };
+}
+
+const lastSteps = new Map<string, number>();
+/**
+ * Следующий код TOTP для секрета. B принимает шаг один раз и только в окне +-window от часов сервера,
+ * поэтому каждый новый вход тем же секретом - следующим шагом. Если счёт ушёл вперёд окна
+ * (несколько входов подряд за один шаг), ждём, пока часы догонят: иначе сервер верно отвечает отказом.
+ */
+export async function nextTotp(secret: string): Promise<string> {
+  const step = Math.max(Math.floor(Date.now() / FACTOR_POLICY.stepMs), (lastSteps.get(secret) ?? -1) + 1);
+  lastSteps.set(secret, step);
+  const ready = (step - FACTOR_POLICY.window) * FACTOR_POLICY.stepMs + 1000;
+  if (Date.now() < ready) await new Promise((resolve) => setTimeout(resolve, ready - Date.now()));
+  return totpCode(secret, step);
 }

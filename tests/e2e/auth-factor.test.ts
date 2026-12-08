@@ -11,9 +11,8 @@ import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Browser, Page } from 'playwright';
-import { buildData, close, freePort, launchBrowser, MEMBER, prepareAuthDb, startHub, startPlay, type Hub } from './helpers.ts';
+import { buildData, close, freePort, launchBrowser, MEMBER, nextTotp, prepareAuthDb, startHub, startPlay, type Hub } from './helpers.ts';
 import { t } from '../../apps/hub/src/i18n/index.ts';
-import { totpCode } from '../../packages/db/src/auth-factor-crypto.ts';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
 let hub: Hub;
@@ -34,13 +33,8 @@ after(async () => {
   if (play) await close(play.server);
 });
 
-/** Код одного шага принимается один раз: следующий вход - следующим шагом (окно B пускает). */
-let lastStep = -1;
-function code(secret: string): string {
-  const step = Math.max(Math.floor(Date.now() / 30000), lastStep + 1);
-  lastStep = step;
-  return totpCode(secret, step);
-}
+/** Код одного шага принимается один раз: следующий вход - следующим шагом (см. nextTotp). */
+const code = nextTotp;
 
 async function passwordStep(page: Page, password: string): Promise<void> {
   await page.goto(`${hub.origin}/login`);
@@ -74,7 +68,7 @@ test('включение, вход с кодом, восстановление �
   await page.getByTestId('totp-qr').waitFor();
   const first = ((await page.getByTestId('totp-secret').textContent()) ?? '').trim();
   assert.match(first, /^[A-Z2-7]{32}$/);
-  await page.getByLabel(t.totp.code).fill(code(first));
+  await page.getByLabel(t.totp.code).fill(await code(first));
   await page.getByRole('button', { name: t.totp.confirm }).click();
   const codes = await takeCodes(page);
   await page.waitForURL(`${hub.origin}/login`);
@@ -82,7 +76,7 @@ test('включение, вход с кодом, восстановление �
   // Вход: пароль, затем код.
   await passwordStep(page, MEMBER.password);
   await page.getByTestId('totp-form').waitFor();
-  await page.getByLabel(t.auth.totpCode, { exact: true }).fill(code(first));
+  await page.getByLabel(t.auth.totpCode, { exact: true }).fill(await code(first));
   await page.getByRole('button', { name: t.auth.totpSubmit }).click();
   await page.waitForURL(`${hub.origin}/account`);
   assert.equal(await page.getByTestId('totp-state').textContent(), t.totp.stateOn);
@@ -99,7 +93,7 @@ test('включение, вход с кодом, восстановление �
   const second = ((await page.getByTestId('totp-secret').textContent()) ?? '').trim();
   assert.notEqual(second, first, 'новый секрет');
   await page.getByLabel(t.auth.newPassword).fill(MEMBER.password);
-  await page.getByLabel(t.totp.code).fill(code(second));
+  await page.getByLabel(t.totp.code).fill(await code(second));
   await page.getByRole('button', { name: t.totp.confirm }).click();
   await takeCodes(page);
   await page.getByTestId('login-notice').waitFor();
@@ -107,12 +101,12 @@ test('включение, вход с кодом, восстановление �
   // Старый секрет больше не годится, новый - да; использованный код восстановления погашен.
   await passwordStep(page, MEMBER.password);
   await page.getByTestId('totp-form').waitFor();
-  await page.getByLabel(t.auth.totpCode, { exact: true }).fill(code(first));
+  await page.getByLabel(t.auth.totpCode, { exact: true }).fill(await code(first));
   await page.getByRole('button', { name: t.auth.totpSubmit }).click();
   await page.getByTestId('login-error').waitFor();
   await passwordStep(page, MEMBER.password);
   await page.getByTestId('totp-form').waitFor();
-  await page.getByLabel(t.auth.totpCode, { exact: true }).fill(code(second));
+  await page.getByLabel(t.auth.totpCode, { exact: true }).fill(await code(second));
   await page.getByRole('button', { name: t.auth.totpSubmit }).click();
   await page.waitForURL(`${hub.origin}/account`);
 
@@ -152,7 +146,7 @@ test('токен оператора на /login: обмен, настройка 
   assert.equal(await page.getByLabel(t.auth.newPassword).count(), 0);
   const secret = ((await page.getByTestId('totp-secret').textContent()) ?? '').trim();
   assert.match(secret, /^[A-Z2-7]{32}$/);
-  await page.getByLabel(t.totp.code).fill(code(secret));
+  await page.getByLabel(t.totp.code).fill(await code(secret));
   await page.getByRole('button', { name: t.totp.confirm }).click();
   await takeCodes(page);
   assert.equal(await page.getByTestId('login-notice').textContent(), t.auth.enrolDone);
@@ -160,7 +154,7 @@ test('токен оператора на /login: обмен, настройка 
   // Теперь вход обычный: пароль оператора и код.
   await passwordStep(page, MEMBER.password);
   await page.getByTestId('totp-form').waitFor();
-  await page.getByLabel(t.auth.totpCode, { exact: true }).fill(code(secret));
+  await page.getByLabel(t.auth.totpCode, { exact: true }).fill(await code(secret));
   await page.getByRole('button', { name: t.auth.totpSubmit }).click();
   await page.waitForURL(`${hub.origin}/account`);
   await page.getByTestId('sign-out').click();
