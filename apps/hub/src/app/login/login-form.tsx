@@ -63,14 +63,13 @@ export function LoginForm({ resetLink = false }: { resetLink?: boolean }) {
     });
   };
 
-  // Токен оператора - в поле, не в адресе: URL остаётся в истории и журналах. Почта нужна только для подписи в приложении.
+  // Токен оператора - в поле, не в адресе: URL остаётся в истории и журналах. Почту для подписи в приложении отдаёт сервер.
   const onToken = (e: FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     return run(async () => {
-      const email = String(form.get('email')).trim().toLowerCase();
       const r = await submitEnrolToken(call, String(form.get('token')));
-      if (r.ok) { setEnrolEmail(email); go('enrol'); } else setError(r.message);
+      if (r.ok) { setEnrolEmail(r.email); go('enrol'); } else setError(r.message);
     });
   };
 
@@ -102,10 +101,6 @@ export function LoginForm({ resetLink = false }: { resetLink?: boolean }) {
       <div className="gf-login-controls">
         <form className="gf-form gf-login-form" onSubmit={e => void onToken(e)} data-testid="token-form">
           <p className="gf-login-message">{t.auth.tokenLead}</p>
-          <label className="gf-field">
-            <span>{t.auth.email}</span>
-            <input className="gf-input" name="email" type="email" autoComplete="username" required />
-          </label>
           <label className="gf-field">
             <span>{t.auth.token}</span>
             <input className="gf-input" name="token" type="password" autoComplete="off" spellCheck={false} required />

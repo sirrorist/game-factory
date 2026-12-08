@@ -59,7 +59,7 @@ export function factorHttp(deps:{enabled:boolean;origin:string;secret:string;con
         return result?reply({code:'ok'},200,[await signedSessionCookie(result.token,deps.secret),clear(FACTOR_CONTEXT_COOKIE)]):fail();
       }
       if(action==='exchange') {
-        const result=await deps.control.exchange(input.token!);return result?reply({code:'ok'},200,[cookie(FACTOR_ENROL_COOKIE,result)]):fail();
+        const result=await deps.control.exchange(input.token!);return result?reply({code:'ok',email:result.email},200,[cookie(FACTOR_ENROL_COOKIE,result.cookie)]):fail();
       }
       if(action==='setup') {
         const old=await original();if(!old)return fail();

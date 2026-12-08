@@ -4,7 +4,7 @@
 import { t } from '../i18n/index.ts';
 import { CSRF_COOKIE, CSRF_HEADER } from './csrf-names.ts';
 
-export interface FactorReply { status: number; code?: string; secret?: string; codes?: string[]; warning?: string }
+export interface FactorReply { status: number; code?: string; secret?: string; email?: string; codes?: string[]; warning?: string }
 export type FactorCall = (action: string, body: Record<string, string>) => Promise<FactorReply>;
 
 export function csrfFromCookie(cookie: string): string {
@@ -69,9 +69,11 @@ export async function submitBackup(call: FactorCall, email: string, code: string
 }
 
 /** Токен оператора (operator-enrol) -> кука включения; отказ один и тот же для неверного, истёкшего и погашенного. */
-export async function submitEnrolToken(call: FactorCall, token: string): Promise<{ ok: true } | { ok: false; message: string }> {
+export async function submitEnrolToken(call: FactorCall, token: string): Promise<{ ok: true; email: string } | { ok: false; message: string }> {
   const reply = await call('exchange', { token: token.replace(/\s+/g, '') });
-  return reply.status === 200 && reply.code === 'ok' ? { ok: true } : { ok: false, message: failureText(reply, t.auth.tokenFailed) };
+  // Почту отдаёт сервер (для подписи otpauth); без неё ответ считается отказом.
+  return reply.status === 200 && reply.code === 'ok' && typeof reply.email === 'string'
+    ? { ok: true, email: reply.email } : { ok: false, message: failureText(reply, t.auth.tokenFailed) };
 }
 
 /** Секрет нового TOTP для текущей куки включения (setup или recover). */

@@ -145,7 +145,6 @@ test('токен оператора на /login: обмен, настройка 
   const page = await browser.newPage();
   await page.goto(`${hub.origin}/login`);
   await page.getByTestId('open-token').click();
-  await page.getByLabel(t.auth.email).fill(MEMBER.email);
   await page.getByLabel(t.auth.token).fill(token);
   await page.getByRole('button', { name: t.auth.tokenSubmit }).click();
   // Поля пароля нет: его уже задал оператор.
@@ -172,7 +171,6 @@ test('токен оператора на /login: обмен, настройка 
   for (const attempt of [token, 'not-a-token-' + 'x'.repeat(40)]) {
     await page.goto(`${hub.origin}/login`);
     await page.getByTestId('open-token').click();
-    await page.getByLabel(t.auth.email).fill(MEMBER.email);
     await page.getByLabel(t.auth.token).fill(attempt);
     await page.getByRole('button', { name: t.auth.tokenSubmit }).click();
     messages.push(((await page.getByTestId('login-error').textContent()) ?? '').trim());

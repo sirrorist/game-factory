@@ -92,8 +92,8 @@ test('i18n: ни один текст не пуст; тексты не раскр
 });
 
 test('токен оператора: уходит в теле (не в адресе), пробелы убираются; неверный, истёкший и погашенный - один текст', async () => {
-  const s = script({ status: 200, code: 'ok' });
-  assert.deepEqual(await submitEnrolToken(s.call, ' abc def\n'), { ok: true });
+  const s = script({ status: 200, code: 'ok', email: 'a@b.ru' });
+  assert.deepEqual(await submitEnrolToken(s.call, ' abc def\n'), { ok: true, email: 'a@b.ru' });
   assert.deepEqual(s.calls, [['exchange', { token: 'abcdef' }]]);
   // Сервер на все причины отвечает одним 401 - клиент не придумывает различий, даже если в теле что-то есть.
   const wrong = await submitEnrolToken(script({ status: 401, code: 'invalid' }).call, 'x');
@@ -102,6 +102,7 @@ test('токен оператора: уходит в теле (не в адре�
   assert.deepEqual(wrong, { ok: false, message: t.auth.tokenFailed });
   assert.deepEqual(await submitEnrolToken(script({ status: 429 }).call, 'x'), { ok: false, message: t.auth.errorLimited });
   assert.equal((await submitEnrolToken(script({ status: 200, code: 'weird' }).call, 'x')).ok, false);
+  assert.equal((await submitEnrolToken(script({ status: 200, code: 'ok' }).call, 'x')).ok, false, 'без почты в ответе - отказ');
 });
 
 test('панель /account: 401 (свежесть вышла) - "войдите заново", прочее - как везде', () => {

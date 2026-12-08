@@ -55,7 +55,10 @@ export function factorController(store: FactorStore, keys: FactorKeys) {
     async exchange(token: string) {
       if (!validBearer(token)) return null;
       const cookie = randomBearer();
-      return await store.exchange(bearerHash(token),bearerHash(cookie)) ? cookie : null;
+      if (!await store.exchange(bearerHash(token),bearerHash(cookie))) return null;
+      // Почта нужна клиенту только для подписи otpauth: берём её у сервера, а не из формы (проверять нечего).
+      const snapshot = await store.snapshot(null,bearerHash(cookie));
+      return snapshot ? { cookie, email: snapshot.user.email } : null;
     },
     async pending(cookie: string) {
       if (!validBearer(cookie)) return null;
