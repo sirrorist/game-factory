@@ -87,3 +87,88 @@ Workflow `docker.yml` - только при изменении `Dockerfile`, com
 
 Все команды для VPS готовит агент блоками (машина, пользователь, оболочка; откат -
 отдельным блоком), выполняет владелец - правило кита про чужие машины.
+
+## Закрытый B (ветка `auth`): выкат на прод - порядок для владельца
+
+Только после слияния `auth` -> `dev` и зелёного CI; блоки - VPS-0 (hostname `vps0`; VPS-1 снесён), `root`, bash. Каждый изменяющий блок - в `( ... )`
+и начинается со сверки хоста и пользователя: не та машина - блок останавливается до первой команды. Образы хаба и
+`migrate` с кодом B без новых секретов не стартуют (compose не найдёт файлы), поэтому секреты
+- **до** обновления root-копии. Значения не выводятся и не вводятся в командную строку.
+
+1. **Секреты** (`cd /etc/docker/containers/game-factory`, существующие файлы не трогать):
+
+   ```bash
+   (
+     [ "$(hostname -s)" = vps0 ] && [ "$(id -un)" = root ] || { echo 'СТОП: не та машина'; exit 1; }
+     set -euo pipefail; umask 077; cd /etc/docker/containers/game-factory
+     for f in db_auth_password auth_factor_key auth_mail_key; do
+       [[ ! -e secrets/$f ]] || { echo "secrets/$f уже есть" >&2; exit 1; }
+     done
+     openssl rand -base64 36 | tr -d '\n' > secrets/db_auth_password   # 48 символов base64
+     openssl rand 32 > secrets/auth_factor_key                          # ровно 32 байта
+     openssl rand 32 > secrets/auth_mail_key                            # ровно 32 байта, другой
+     chmod 0644 secrets/db_auth_password secrets/auth_factor_key secrets/auth_mail_key
+     wc -c secrets/db_auth_password secrets/auth_factor_key secrets/auth_mail_key  # 48 / 32 / 32
+   )
+   ```
+
+   `auth_factor_key` и `auth_mail_key` - сырые байты (не hex): код читает файл как есть и требует
+   ровно 32 байта, разные между собой и с `auth_secret`. Они же в бэкапе секретов: без
+   `auth_factor_key` TOTP не расшифровать, без `auth_mail_key` - письма в очереди.
+2. **Файлы:** новая root-копия `compose.prod.yml` -> `compose.yml` (копия предыдущей - рядом как
+   `compose.yml.prev`). Почта - отдельно, по [HUB-MAIL-DEPLOYMENT.md](HUB-MAIL-DEPLOYMENT.md)
+   (`mail_service_secret`, `resend_api_key`, образ шлюза, сети); до неё письма остаются выключены.
+3. **Режим в `.env`:** по умолчанию письма выключены - ничего не добавлять. Включение - строки из
+   [`deploy/auth.env.example`](../deploy/auth.env.example): `GF_AUTH_ACTIONS_ENABLED=on` и
+   `GF_AUTH_MAIL_DISPATCHER=on` (D-074; прежнее `closed-test` код тоже принимает). Диспетчер - только
+   вместе с `compose.mail.yml`, иначе хаб не стартует. Действия включены, а диспетчер нет - хаб
+   пишет в журнал предупреждение: письма принимаются, но не уходят.
+4. **Дамп базы - до `migrate`.** Отдельный блок: это точка возврата для отката шага 6. Пишем во
+   временное имя `.part` и переименовываем после успеха (П-046: оборванный дамп не должен стоять
+   под рабочим именем), каталог и шаблон имени - как в `deploy/update.sh` (D-047):
+
+   ```bash
+   (
+     [ "$(hostname -s)" = vps0 ] && [ "$(id -un)" = root ] || { echo 'СТОП: не та машина'; exit 1; }
+     set -euo pipefail; umask 077; cd /etc/docker/containers/game-factory
+     d=/var/backups/game-factory; install -d -m 0700 "$d"
+     f="$d/pre-migrate-$(date +%Y%m%d-%H%M%S).sql.gz"
+     docker compose up -d --wait db
+     docker compose exec -T db pg_dump -U gf -d gf | gzip > "$f.part"
+     gzip -t "$f.part"
+     mv "$f.part" "$f"
+     ls -l "$f"   # размер не нулевой; имя запомнить - откат восстанавливает его
+   )
+   ```
+
+   Дамп не снялся - дальше не идти. Затем **выкат:** `gf-update --force` (он гонит `migrate` - роль
+   `gf_auth` получит пароль - и `up -d`; перед `migrate` он снимет ещё один дамп, это не мешает).
+   Вручную - блоком:
+
+   ```bash
+   (
+     [ "$(hostname -s)" = vps0 ] && [ "$(id -un)" = root ] || { echo 'СТОП: не та машина'; exit 1; }
+     set -euo pipefail; cd /etc/docker/containers/game-factory
+     docker compose up -d db && docker compose run --rm migrate && docker compose up -d hub play
+   )
+   ```
+
+   В выводе `migrate` - строка "ограниченная роль auth готова".
+5. **Первый owner:** `create-owner` - **только если владельца в базе ещё нет**; если учётка есть, сразу `operator-enrol`
+   (OPERATIONS.md, "Закрытый B"). Проверка:
+   вход owner паролем + TOTP на `/login`; `/account` показывает коды восстановления один раз. При
+   включённой почте - сброс пароля со страницы входа: письмо приходит от noreply@auth.youranus.ru,
+   ссылка открывается; в журнале хаба нет значений токенов.
+6. **Откат:** `GF_IMAGE_TAG=<предыдущий sha>` в `.env`, `compose.yml.prev` -> `compose.yml`,
+   `gf-update --force`. Секреты не удалять. Только почта: убрать строки `on` из `.env`, `up -d hub`.
+   Пускает ли прежний хаб на схему после 0004 - **проверено чтением кода, на живой базе не гонялось
+   (предположение)**: 0004 не меняет колонки `user`, `session`, `account`; заменяет только триггер
+   `gf_guard_session_access` (срок сессии не дальше 30 дней от входа, истёкшую не продлить) и добавляет
+   схему `auth_private` с процедурами. Прежний хаб выдаёт сессии на 7 дней - под потолок не попадает, поэтому
+   вход должен работать. **Цена отката**: прежний хаб не знает про второй фактор - owner и admin войдут одним
+   паролем, TOTP и backup-коды в базе останутся, но не спрашиваются. Если нужен откат без этой дыры
+   (или прежний хаб на новой схеме не пустил) - откат = восстановление дампа базы, снятого перед шагом 4
+   (`migrate`), вместе с образом хаба; дампа нет - снять до выката (ночной бэкап D-047 потеряет сутки данных).
+
+Страховка: `tools/deploy.test.ts` сверяет, что каждая `GF_*_FILE`, которую читает код хаба и
+`migrate`, есть в `compose.prod.yml` с секретом.

@@ -76,7 +76,9 @@ services:
       GF_DB_HOST: db
       GF_DB_PASSWORD_FILE: /run/secrets/gf_db_password
       GF_DB_HUB_PASSWORD_FILE: /run/secrets/gf_db_hub_password
-    secrets: [gf_db_password, gf_db_hub_password]
+      # Пароль ограниченной роли gf_auth (процедуры B): migrate ставит его роли, как и gf_hub.
+      GF_DB_AUTH_PASSWORD_FILE: /run/secrets/gf_db_auth_password
+    secrets: [gf_db_password, gf_db_hub_password, gf_db_auth_password]
     networks: [gf-db]
     depends_on:
       db:
@@ -133,8 +135,18 @@ services:
       GF_DB_USER: gf_hub
       GF_DB_PASSWORD_FILE: /run/secrets/gf_db_hub_password
       GF_AUTH_SECRET_FILE: /run/secrets/gf_auth_secret
+      # Закрытый B: процедуры входа - отдельным пулом роли gf_auth (тот же GF_DB_HOST, база gf).
+      GF_DB_AUTH_PASSWORD_FILE: /run/secrets/gf_db_auth_password
+      # Три разных ключа (код сверяет байты): секрет входа, ключ факторов, ключ почты.
+      GF_AUTH_FACTOR_KEY_FILE: /run/secrets/gf_auth_factor_key
+      GF_AUTH_MAIL_KEY_FILE: /run/secrets/gf_auth_mail_key
+      # Письма (подтверждение, сброс): выключены, пока в .env нет on (D-074; closed-test - прежнее
+      # значение, тоже принимается). DISPATCHER=on - только вместе с compose.mail.yml: без
+      # GF_MAIL_RELAY_URL хаб не стартует. docs/DEPLOY.md, раздел "Закрытый B".
+      GF_AUTH_ACTIONS_ENABLED: ${GF_AUTH_ACTIONS_ENABLED:-off}
+      GF_AUTH_MAIL_DISPATCHER: ${GF_AUTH_MAIL_DISPATCHER:-off}
     # Пароля владельца базы у хаба нет вовсе: он только у db и migrate.
-    secrets: [gf_db_hub_password, gf_auth_secret]
+    secrets: [gf_db_hub_password, gf_auth_secret, gf_db_auth_password, gf_auth_factor_key, gf_auth_mail_key]
     volumes:
       - gf-data:/data:ro
     tmpfs:
@@ -169,6 +181,15 @@ secrets:
   # Секрет Better Auth: подпись куки сессии. Смена - все сессии недействительны.
   gf_auth_secret:
     file: ./secrets/auth_secret
+  # Пароль роли gf_auth: migrate ставит его роли, хаб входит им пулом процедур B.
+  gf_db_auth_password:
+    file: ./secrets/db_auth_password
+  # Ключи AES-256-GCM, ровно 32 случайных байта (не текст): факторы входа и снимки писем.
+  # Потеря или смена без кольца старых ключей - TOTP и письма в очереди не расшифровать.
+  gf_auth_factor_key:
+    file: ./secrets/auth_factor_key
+  gf_auth_mail_key:
+    file: ./secrets/auth_mail_key
 
 networks:
   # Своя внутренняя сеть, общая только с Traefik (D-038): без интернета и без соседей
