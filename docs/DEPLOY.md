@@ -87,3 +87,50 @@ Workflow `docker.yml` - только при изменении `Dockerfile`, com
 
 Все команды для VPS готовит агент блоками (машина, пользователь, оболочка; откат -
 отдельным блоком), выполняет владелец - правило кита про чужие машины.
+
+## Закрытый B (ветка `auth`): выкат на прод - порядок для владельца
+
+Только после слияния `auth` -> `dev` и зелёного CI; блоки - VPS-1, `root`, bash. Образы хаба и
+`migrate` с кодом B без новых секретов не стартуют (compose не найдёт файлы), поэтому секреты
+- **до** обновления root-копии. Значения не выводятся и не вводятся в командную строку.
+
+1. **Секреты** (`cd /etc/docker/containers/game-factory`, существующие файлы не трогать):
+
+   ```bash
+   (
+     set -euo pipefail; umask 077; cd /etc/docker/containers/game-factory
+     for f in db_auth_password auth_factor_key auth_mail_key; do
+       [[ ! -e secrets/$f ]] || { echo "secrets/$f уже есть" >&2; exit 1; }
+     done
+     openssl rand -base64 36 | tr -d '\n' > secrets/db_auth_password   # 48 символов base64
+     openssl rand 32 > secrets/auth_factor_key                          # ровно 32 байта
+     openssl rand 32 > secrets/auth_mail_key                            # ровно 32 байта, другой
+     chmod 0644 secrets/db_auth_password secrets/auth_factor_key secrets/auth_mail_key
+     wc -c secrets/db_auth_password secrets/auth_factor_key secrets/auth_mail_key  # 48 / 32 / 32
+   )
+   ```
+
+   `auth_factor_key` и `auth_mail_key` - сырые байты (не hex): код читает файл как есть и требует
+   ровно 32 байта, разные между собой и с `auth_secret`. Они же в бэкапе секретов: без
+   `auth_factor_key` TOTP не расшифровать, без `auth_mail_key` - письма в очереди.
+2. **Файлы:** новая root-копия `compose.prod.yml` -> `compose.yml` (копия предыдущей - рядом как
+   `compose.yml.prev`). Почта - отдельно, по [HUB-MAIL-DEPLOYMENT.md](HUB-MAIL-DEPLOYMENT.md)
+   (`mail_service_secret`, `resend_api_key`, образ шлюза, сети); до неё письма остаются выключены.
+3. **Режим в `.env`:** по умолчанию письма выключены - ничего не добавлять. Включение - строки из
+   [`deploy/auth.env.example`](../deploy/auth.env.example); `GF_AUTH_MAIL_DISPATCHER=closed-test`
+   только вместе с `compose.mail.yml`. Значение `closed-test` - единственное включающее в коде
+   (название историческое); для прода оно и нужно, пока владелец не решит иначе (D-072 - вход
+   только с фактором, письма - закрытый набор: подтверждение и сброс).
+4. **Выкат:** `gf-update --force` (он гонит `migrate` - роль `gf_auth` получит пароль - и `up -d`).
+   Вручную: `docker compose up -d db && docker compose run --rm migrate && docker compose up -d hub play`;
+   в выводе `migrate` - строка "ограниченная роль auth готова".
+5. **Первый owner:** `create-owner`, затем `operator-enrol` (OPERATIONS.md, "Закрытый B"). Проверка:
+   вход owner паролем + TOTP на `/login`; `/account` показывает коды восстановления один раз. При
+   включённой почте - сброс пароля со страницы входа: письмо приходит от noreply@auth.youranus.ru,
+   ссылка открывается; в журнале хаба нет значений токенов.
+6. **Откат:** `GF_IMAGE_TAG=<предыдущий sha>` в `.env`, `compose.yml.prev` -> `compose.yml`,
+   `gf-update --force`. Миграции расширяющие (D-051) - прежний хаб работает на новой схеме, секреты
+   не удалять. Только почта: убрать строки `closed-test` из `.env`, `up -d hub`.
+
+Страховка: `tools/deploy.test.ts` сверяет, что каждая `GF_*_FILE`, которую читает код хаба и
+`migrate`, есть в `compose.prod.yml` с секретом.
