@@ -90,7 +90,8 @@ Workflow `docker.yml` - только при изменении `Dockerfile`, com
 
 ## Закрытый B (ветка `auth`): выкат на прод - порядок для владельца
 
-Только после слияния `auth` -> `dev` и зелёного CI; блоки - VPS-1, `root`, bash. Образы хаба и
+Только после слияния `auth` -> `dev` и зелёного CI; блоки - VPS-0 (hostname `vps0`; VPS-1 снесён), `root`, bash. Каждый изменяющий блок - в `( ... )`
+и начинается со сверки хоста и пользователя: не та машина - блок останавливается до первой команды. Образы хаба и
 `migrate` с кодом B без новых секретов не стартуют (compose не найдёт файлы), поэтому секреты
 - **до** обновления root-копии. Значения не выводятся и не вводятся в командную строку.
 
@@ -98,6 +99,7 @@ Workflow `docker.yml` - только при изменении `Dockerfile`, com
 
    ```bash
    (
+     [ "$(hostname -s)" = vps0 ] && [ "$(id -un)" = root ] || { echo 'СТОП: не та машина'; exit 1; }
      set -euo pipefail; umask 077; cd /etc/docker/containers/game-factory
      for f in db_auth_password auth_factor_key auth_mail_key; do
        [[ ! -e secrets/$f ]] || { echo "secrets/$f уже есть" >&2; exit 1; }
@@ -121,9 +123,37 @@ Workflow `docker.yml` - только при изменении `Dockerfile`, com
    `GF_AUTH_MAIL_DISPATCHER=on` (D-074; прежнее `closed-test` код тоже принимает). Диспетчер - только
    вместе с `compose.mail.yml`, иначе хаб не стартует. Действия включены, а диспетчер нет - хаб
    пишет в журнал предупреждение: письма принимаются, но не уходят.
-4. **Выкат:** `gf-update --force` (он гонит `migrate` - роль `gf_auth` получит пароль - и `up -d`).
-   Вручную: `docker compose up -d db && docker compose run --rm migrate && docker compose up -d hub play`;
-   в выводе `migrate` - строка "ограниченная роль auth готова".
+4. **Дамп базы - до `migrate`.** Отдельный блок: это точка возврата для отката шага 6. Пишем во
+   временное имя `.part` и переименовываем после успеха (П-046: оборванный дамп не должен стоять
+   под рабочим именем), каталог и шаблон имени - как в `deploy/update.sh` (D-047):
+
+   ```bash
+   (
+     [ "$(hostname -s)" = vps0 ] && [ "$(id -un)" = root ] || { echo 'СТОП: не та машина'; exit 1; }
+     set -euo pipefail; umask 077; cd /etc/docker/containers/game-factory
+     d=/var/backups/game-factory; install -d -m 0700 "$d"
+     f="$d/pre-migrate-$(date +%Y%m%d-%H%M%S).sql.gz"
+     docker compose up -d --wait db
+     docker compose exec -T db pg_dump -U gf -d gf | gzip > "$f.part"
+     gzip -t "$f.part"
+     mv "$f.part" "$f"
+     ls -l "$f"   # размер не нулевой; имя запомнить - откат восстанавливает его
+   )
+   ```
+
+   Дамп не снялся - дальше не идти. Затем **выкат:** `gf-update --force` (он гонит `migrate` - роль
+   `gf_auth` получит пароль - и `up -d`; перед `migrate` он снимет ещё один дамп, это не мешает).
+   Вручную - блоком:
+
+   ```bash
+   (
+     [ "$(hostname -s)" = vps0 ] && [ "$(id -un)" = root ] || { echo 'СТОП: не та машина'; exit 1; }
+     set -euo pipefail; cd /etc/docker/containers/game-factory
+     docker compose up -d db && docker compose run --rm migrate && docker compose up -d hub play
+   )
+   ```
+
+   В выводе `migrate` - строка "ограниченная роль auth готова".
 5. **Первый owner:** `create-owner` - **только если владельца в базе ещё нет**; если учётка есть, сразу `operator-enrol`
    (OPERATIONS.md, "Закрытый B"). Проверка:
    вход owner паролем + TOTP на `/login`; `/account` показывает коды восстановления один раз. При
