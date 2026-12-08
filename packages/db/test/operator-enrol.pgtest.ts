@@ -7,7 +7,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { eq } from 'drizzle-orm';
-import { account, passkey, schema, session, user } from '../src/index.ts';
+import { account, accessEvents, passkey, schema, session, user } from '../src/index.ts';
 import { authFactors, authContexts } from '../src/auth-factor-schema.ts';
 import { bearerHash, factorKeys, totpSecret } from '../src/auth-factor-crypto.ts';
 import { createOwner, hashPassword } from '../src/admin.ts';
@@ -60,4 +60,15 @@ test('operator-enrol: неизвестная и неактивная учётк�
   const noCredential = await createOwner(db, 'nocred@test', 'Без пароля', 'old correct horse battery');
   await db.delete(account).where(eq(account.userId, noCredential));
   await assert.rejects(operatorEnrol(db, { email: 'nocred@test', password: PASSWORD, reason: 'нет входа по паролю' }, hashPassword), /отказала/);
+});
+
+test('operator-enrol: журнал доступа - одно событие actor=operator с причиной из --reason, поколение +1, system нет', async () => {
+  const id = await createOwner(db, 'audit@test', 'Аудит', 'old correct horse battery');
+  const before = (await db.select().from(user).where(eq(user.id, id)))[0]!.securityGeneration;
+  const mark = (await db.select().from(accessEvents).where(eq(accessEvents.targetUserId, id))).length;
+  await operatorEnrol(db, { email: 'audit@test', password: PASSWORD, reason: 'Проверка журнала' }, hashPassword);
+  const events = (await db.select().from(accessEvents).where(eq(accessEvents.targetUserId, id))).slice(mark);
+  assert.equal(events.some(e => e.actorKind === 'system'), false, 'ни одного события system');
+  assert.ok(events.length >= 1 && events.every(e => e.actorKind === 'operator' && e.reason === 'Проверка журнала'), JSON.stringify(events));
+  assert.equal((await db.select().from(user).where(eq(user.id, id)))[0]!.securityGeneration, before + 1, 'поколение +1');
 });

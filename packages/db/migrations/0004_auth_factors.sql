@@ -402,6 +402,8 @@ BEGIN
   SELECT * INTO u FROM public."user" WHERE id=uid FOR UPDATE;
   IF NOT FOUND OR u.status<>'active' OR (SELECT count(*) FROM auth_private.contexts WHERE purpose NOT IN ('backup','uv-login'))>=10000 THEN RETURN false; END IF;
   now_at:=clock_timestamp();
+  -- Источник изменения - до любой правки: триггеры доступа пишут событие с ним, а не actor=system.
+  PERFORM set_config('gf.access_actor_kind','operator',true),set_config('gf.access_actor_id','',true),set_config('gf.access_reason',trim(reason),true);
   UPDATE public.account SET password=password_hash,updated_at=now_at WHERE user_id=uid AND provider_id='credential';
   IF NOT FOUND THEN RETURN false; END IF;
   DELETE FROM auth_private.factors WHERE user_id=uid;
@@ -411,8 +413,9 @@ BEGIN
   UPDATE auth_private.contexts SET state='spent' WHERE user_id=uid;
   INSERT INTO public.auth_recovery_guards(user_id,enhanced_required) VALUES(uid,true)
     ON CONFLICT(user_id) DO UPDATE SET enhanced_required=true;
-  PERFORM set_config('gf.access_actor_kind','operator',true),set_config('gf.access_actor_id','',true),set_config('gf.access_reason',trim(reason),true);
-  UPDATE public."user" SET security_generation=security_generation+1,updated_at=now_at WHERE id=uid RETURNING * INTO u;
+  -- Поколение поднимает триггер auth_recovery_guards (+1 на каждую запись в guards): второй ручной
+  -- UPDATE давал бы +2 (D-066, D-071: ровно +1).
+  UPDATE public."user" SET updated_at=now_at WHERE id=uid RETURNING * INTO u;
   INSERT INTO auth_private.contexts(token_hash,user_id,generation,purpose,created_at,expires_at)
     VALUES(context_hash,uid,u.security_generation,'enrol-token',now_at,now_at+interval '5 minutes');
   RETURN true;
