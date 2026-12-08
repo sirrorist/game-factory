@@ -5,17 +5,15 @@
 > [CHANGELOG.md](CHANGELOG.md). Каждое утверждение - с источником: **проверено** (команда и
 > итог) / **со слов владельца** / **предположение**.
 
-Обновлено: 2026-12-08 (вечер), ветка `auth` = слияние с `origin/dev` + UI входа B, TOTP, почта (G2, G4), правки ревью G1+G3. **Это STATE ветки `auth`**: она равна `dev` + авторизация 2А-03.
+Обновлено: 2026-12-08 (ночь), ветка `auth` = `8427ae5`: G1-G4 готовы, CI зелёный. **Это STATE ветки `auth`**: она равна `dev` + авторизация 2А-03. Владелец: после авторизации и регистрации GF уходит на паузу.
 
 ## Где мы
 
 **Ветки** (проверено `git fetch`, `git status` в начале сессии 12-08):
 - `main` = прод, `dev` = `3243bbb` (хэндовер 11-12, "Сезон букетов" 1.0.1 влит, PR #17).
-- `auth` = `bdd83dd` + слияние `origin/dev` (17 коммитов). Номера D-/П- в ветках не пересеклись:
-  `auth` - D-064...066, 071, 072; П-066...072, 083...087; `dev` - D-067...070; П-073...082.
-  Перенумерации не потребовалось.
-- CI 45202669121 на `24eb75d` (до слияния) - success: unit 338/338, `test:db` 116/116, `hub:build`,
-  e2e 43/43. На слитом состоянии CI ещё не шёл.
+- `auth` = `8427ae5`, запушена в `origin/auth` (проверено: пуш `cf6e30d..8427ae5`). Номера D-/П- не пересеклись:
+  `auth` - D-064...066, 071...075; П-066...072, 083...089; `dev` - D-067...070; П-073...082.
+- CI 47998180845 на `8427ae5` - success: `test:db` 124/124 (нативный Postgres), e2e 50/50 (со слов оркестра).
 
 **Авторизация 2А-03, закрытый B - в `auth`, на прод не идёт:**
 - Ядро B (TOTP, backup-коды, proofs, процедуры `gf_b_*`) - D-066, D-071; маршрут
@@ -26,9 +24,10 @@
 - e2e `tests/e2e/auth.test.ts`: владелец входит через B паролем и TOTP, формой одним паролем - нет.
 - Решения владельца 2026-12-08 (со слов оркестра) - D-073: passkey-UV не делаем; письма подтверждения и сброса включены.
 - UI (G2): вход всех через B (`login-form.tsx`), панель TOTP в /account, коды один раз, восстановление с новым
-  паролем; QR - `lib/qr.ts`; тексты - `apps/hub/src/i18n/ru.ts`. Почта (G4): страницы `/account/verify-email`,
+  паролем; QR - `lib/qr.ts` на библиотеке `qrcode` 1.5.4 (D-075); тексты - `apps/hub/src/i18n/ru.ts`. Почта (G4): страницы `/account/verify-email`,
   `/account/reset-password`, включаются `GF_AUTH_ACTIONS_ENABLED=on` (D-074; `closed-test` тоже). Токен оператора - шаг на `/login`. e2e: `auth.test.ts`,
-  `auth-factor.test.ts`, `auth-mail.test.ts` - написаны, гонялись только в CI (ещё не гонялись).
+  `auth-factor.test.ts`, `auth-mail.test.ts` - гонялись только в CI (зелёные на `8427ae5`).
+- Бюджет входов (D-075, миграция 0005): шестой верный вход за 15 мин - 429 с `Retry-After` и своим текстом; неверные пароли учётку не запирают.
 
 **"Сезон букетов" 1.0.1** (из `dev`): тексты в `src/i18n/ru.ts` (D-070), обложка "Гербарий";
 Publish и поддомен на проде - не проверялись из этой ветки.
@@ -38,14 +37,12 @@ worktree (D-068); worktree `gf-superwalk` - смесь Codex, `prunable` (П-077
 
 ## Что НЕ проверено
 
-- Слитое состояние: `test:db`, `hub:build`, e2e - только CI. Скрипта `lint` в проекте нет.
 - Различимость по времени ответов `sign-in/email` на нативном Postgres не мерилась.
-- Новые e2e (вход по TOTP, включение, восстановление, почта) и живая доставка - не гонялись. Аварийный CLI `operator-enrol` написан (12-08), живьём и на нативном Postgres не гонялся.
-- Миграция 0004 правилась на месте - применялась только в CI (предположение).
+- Живая доставка письма и `operator-enrol` на живой базе; прод-выкат закрытого B (G5) не делался.
 - Лимит Traefik перед анонимными действиями B; один ли `passwordGuard` в собранном хабе; fail2ban
   не ловит `gf-auth: смена пароля отклонена` и `gf-auth: действия B не настроены`.
-- Живая доставка письма восстановления; 1.0.1 "Сезона букетов" глазами, обложка в Firefox/Safari,
-  `full`-матрица игры, тест тегов хаба мутацией.
+- Роль "Безопасность" на diff 0005 и `operator-enrol` не запускалась (нет инструкции роли в ките).
+- 1.0.1 "Сезона букетов" глазами, обложка в Firefox/Safari, `full`-матрица игры, тест тегов хаба мутацией.
 - Старое: `rogue-destiny` 0.2.0 глазами, IPv6 (П-054), светлая тема хаба, восстановление базы с данными.
 
 ## VPS
@@ -66,15 +63,11 @@ worktree (D-068); worktree `gf-superwalk` - смесь Codex, `prunable` (П-077
 
 ## Следующий шаг
 
-1. Пуш `auth` - CI прогонит `test:db` на нативном Postgres; ревью роли "Безопасность" на `operator-enrol`
-   (12-08 она не запустилась: нет инструкции роли в ките).
-2. Как пользоваться CLI - `docs/OPERATIONS.md`, раздел про закрытый B.
-3. Пуш `auth`, CI: e2e G2/G4 (новый - токен оператора), `test:db` с исправленной миграцией 0004. Затем G5 - прод: `GF_AUTH_ACTIONS_ENABLED`,
-   `GF_AUTH_MAIL_DISPATCHER`, `GF_AUTH_MAIL_KEY_FILE` (+ секрет), `GF_MAIL_RELAY_URL`, `GF_MAIL_SERVICE_SECRET_FILE`, overlay `mail-relay`
-   (`docs/HUB-MAIL-DEPLOYMENT.md`), `GF_AUTH_FACTOR_KEY_FILE`, `GF_AUTH_DATABASE_URL`/`GF_DB_AUTH_PASSWORD_FILE`.
-4. Перед слиянием `auth` -> `dev`: для прода - секрет `GF_DB_AUTH_PASSWORD_FILE` хабу и `migrate`
-   (роль `gf_auth`), правка `deploy/`, блоком владельцу.
-5. Разобрать `gf-superwalk` и `game/rogue-destiny`.
+1. PR `auth` -> `dev` -> `main` (решение и "да" - владельца; агент `main` и `dev` не трогает).
+2. G5 - выкат на прод по DEPLOY.md, раздел "Закрытый B": секреты `GF_DB_AUTH_PASSWORD_FILE` (роль `gf_auth`),
+   `GF_AUTH_FACTOR_KEY_FILE`, `GF_AUTH_ACTIONS_ENABLED`, `GF_AUTH_MAIL_DISPATCHER`, `GF_AUTH_MAIL_KEY_FILE`,
+   `GF_MAIL_RELAY_URL`, `GF_MAIL_SERVICE_SECRET_FILE`, overlay `mail-relay` (`docs/HUB-MAIL-DEPLOYMENT.md`); блоками владельцу.
+3. Потом GF на паузе (владелец). Разобрать `gf-superwalk` и `game/rogue-destiny` - при возобновлении.
 
 ## Открытые вопросы к владельцу
 
@@ -86,7 +79,7 @@ worktree (D-068); worktree `gf-superwalk` - смесь Codex, `prunable` (П-077
 
 Начать с навыка `session-start`, закончить - `handover`. Работа по авторизации - в ветке `auth`
 (worktree `../gf-auth`); `session-start` сверяет `auth` с `origin/auth`. Ожидаемое после
-`pnpm install --frozen-lockfile`: typecheck 0, `pnpm test` 446 (локально один красный - `tools/public-repo.test.ts`, EACCES на файле среды `.claude/launch.json`; в CI должно быть 446/446 - предположение).
+`pnpm install --frozen-lockfile`: typecheck 0, `pnpm test` 477 (локально один красный - `tools/public-repo.test.ts`, EACCES на файле среды `.claude/launch.json`; в CI 478/478 - предположение).
 Git на время работы оркестра ведёт агент по "да" оркестра; `main` и `dev` не трогать, PR не создавать.
 
 Контекст решений, который легко потерять:
