@@ -1,6 +1,7 @@
 'use client';
 import { useRef, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button.tsx';
+import { t } from '@/i18n/index.ts';
 import { CSRF_COOKIE, CSRF_HEADER } from '@/lib/csrf-names.ts';
 
 export function AuthActionForm({ purpose, token, initialIntent }: { purpose: 'verify' | 'reset'; token?: string; initialIntent?: string }) {
@@ -9,7 +10,7 @@ export function AuthActionForm({ purpose, token, initialIntent }: { purpose: 've
   const intent = useRef(initialIntent);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); if (busy) return;
-    if (token === undefined && !intent.current) { setMessage('Обновите страницу и повторите запрос.'); return; }
+    if (token === undefined && !intent.current) { setMessage(t.mail.reload); return; }
     const form = new FormData(e.currentTarget), consume = token !== undefined;
     const body = consume ? { token, ...(purpose === 'reset' ? { password: String(form.get('password')) } : {}) }
       : { email: String(form.get('email')), intent: intent.current };
@@ -20,20 +21,20 @@ export function AuthActionForm({ purpose, token, initialIntent }: { purpose: 've
         method: 'POST', headers: { 'content-type': 'application/json', [CSRF_HEADER]: csrf }, body: JSON.stringify(body), cache: 'no-store',
       });
       const result = await response.json() as { code: string };
-      if (response.ok) { setReceived(!consume); setMessage(consume ? 'Готово. Теперь можно войти.' : 'Если действие доступно, письмо будет отправлено.'); }
-      else setMessage(result.code === 'conflict' ? 'Выйдите из другой учётной записи или откройте ссылку в приватном окне.'
-        : response.status === 429 ? 'Слишком много запросов. Повторите позже.' : 'Действие недоступно. Запросите новую ссылку.');
-    } catch { setMessage('Ответ не получен. Можно повторить запрос.'); }
+      if (response.ok) { setReceived(!consume); setMessage(consume ? (purpose === 'verify' ? t.mail.doneVerify : t.mail.doneReset) : t.mail.sent); }
+      else setMessage(result.code === 'conflict' ? t.mail.conflict
+        : response.status === 429 ? t.mail.limited : t.mail.invalid);
+    } catch { setMessage(t.mail.network); }
     finally { setBusy(false); }
   }
   return <form className="gf-form" onSubmit={submit}>
-    {token === undefined ? <label className="gf-field"><span>Почта</span><input className="gf-input" name="email" type="email" required autoComplete="email"
+    {token === undefined ? <label className="gf-field"><span>{t.auth.email}</span><input className="gf-input" name="email" type="email" required autoComplete="email"
  /></label> : null}
-    {token !== undefined && purpose === 'reset' ? <label className="gf-field"><span>Новый пароль</span>
+    {token !== undefined && purpose === 'reset' ? <label className="gf-field"><span>{t.auth.newPassword}</span>
       <input className="gf-input" name="password" type="password" required minLength={12} maxLength={128} autoComplete="new-password" /></label> : null}
-    <Button type="submit" disabled={busy}>{token === undefined ? 'Запросить письмо' : purpose === 'verify' ? 'Подтвердить почту' : 'Сохранить пароль'}</Button>
-    {received ? <Button type="button" variant="ghost" disabled={busy} onClick={() => window.location.assign(window.location.pathname)}>Запросить новую ссылку</Button> : null}
-    {message ? <p role="status">{message}</p> : null}
-    <a href="/login">Перейти ко входу</a>
+    <Button type="submit" disabled={busy}>{token === undefined ? (purpose === 'verify' ? t.mail.requestVerify : t.mail.requestReset) : purpose === 'verify' ? t.mail.confirmVerify : t.mail.saveNewPassword}</Button>
+    {received ? <Button type="button" variant="ghost" disabled={busy} onClick={() => window.location.assign(window.location.pathname)}>{t.mail.newLink}</Button> : null}
+    {message ? <p role="status" data-testid="mail-message">{message}</p> : null}
+    <a href="/login">{t.mail.toLogin}</a>
   </form>;
 }
