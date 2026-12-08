@@ -27,7 +27,7 @@
 - Решения владельца 2026-12-08 (со слов оркестра) - D-073: passkey-UV не делаем; письма подтверждения и сброса включены.
 - UI (G2): вход всех через B (`login-form.tsx`), панель TOTP в /account, коды один раз, восстановление с новым
   паролем; QR - `lib/qr.ts`; тексты - `apps/hub/src/i18n/ru.ts`. Почта (G4): страницы `/account/verify-email`,
-  `/account/reset-password`, включаются `GF_AUTH_ACTIONS_ENABLED=closed-test`. e2e: `auth.test.ts`,
+  `/account/reset-password`, включаются `GF_AUTH_ACTIONS_ENABLED=on` (D-074; `closed-test` тоже). Токен оператора - шаг на `/login`. e2e: `auth.test.ts`,
   `auth-factor.test.ts`, `auth-mail.test.ts` - написаны, гонялись только в CI (ещё не гонялись).
 
 **"Сезон букетов" 1.0.1** (из `dev`): тексты в `src/i18n/ru.ts` (D-070), обложка "Гербарий";
@@ -69,7 +69,7 @@ worktree (D-068); worktree `gf-superwalk` - смесь Codex, `prunable` (П-077
 1. Пуш `auth` - CI прогонит `test:db` на нативном Postgres; ревью роли "Безопасность" на `operator-enrol`
    (12-08 она не запустилась: нет инструкции роли в ките).
 2. Как пользоваться CLI - `docs/OPERATIONS.md`, раздел про закрытый B.
-3. Пуш `auth`, CI: e2e G2/G4, `test:db` с исправленной миграцией 0004. Затем G5 - прод: `GF_AUTH_ACTIONS_ENABLED`,
+3. Пуш `auth`, CI: e2e G2/G4 (новый - токен оператора), `test:db` с исправленной миграцией 0004. Затем G5 - прод: `GF_AUTH_ACTIONS_ENABLED`,
    `GF_AUTH_MAIL_DISPATCHER`, `GF_AUTH_MAIL_KEY_FILE` (+ секрет), `GF_MAIL_RELAY_URL`, `GF_MAIL_SERVICE_SECRET_FILE`, overlay `mail-relay`
    (`docs/HUB-MAIL-DEPLOYMENT.md`), `GF_AUTH_FACTOR_KEY_FILE`, `GF_AUTH_DATABASE_URL`/`GF_DB_AUTH_PASSWORD_FILE`.
 4. Перед слиянием `auth` -> `dev`: для прода - секрет `GF_DB_AUTH_PASSWORD_FILE` хабу и `migrate`

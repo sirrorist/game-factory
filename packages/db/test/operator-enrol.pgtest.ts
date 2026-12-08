@@ -72,3 +72,13 @@ test('operator-enrol: журнал доступа - одно событие acto
   assert.ok(events.length >= 1 && events.every(e => e.actorKind === 'operator' && e.reason === 'Проверка журнала'), JSON.stringify(events));
   assert.equal((await db.select().from(user).where(eq(user.id, id)))[0]!.securityGeneration, before + 1, 'поколение +1');
 });
+
+test('operator-enrol: повтор (guard уже есть) - поколение снова ровно +1, а не +2', async () => {
+  const id = await createOwner(db, 'twice@test', 'Дважды', 'old correct horse battery');
+  const generation = async () => (await db.select().from(user).where(eq(user.id, id)))[0]!.securityGeneration;
+  for (const round of [1, 2, 3]) {
+    const before = await generation();
+    await operatorEnrol(db, { email: 'twice@test', password: PASSWORD, reason: `Повтор ${round}` }, hashPassword);
+    assert.equal(await generation(), before + 1, `заход ${round}`);
+  }
+});

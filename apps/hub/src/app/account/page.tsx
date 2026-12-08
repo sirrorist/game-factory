@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { FirstScreen } from '@/components/first-screen.tsx';
 import { t } from '@/i18n/index.ts';
+import { authActionsEnabled } from '@/lib/auth-modes.ts';
 import { factorStatus } from '@/lib/factor-status.ts';
 import { currentUser } from '@/lib/session.ts';
 import { PasskeyPanel } from './passkey-panel.tsx';
@@ -14,7 +15,7 @@ export const dynamic = 'force-dynamic';
 export default async function AccountPage() {
   const user = await currentUser();
   if (!user) redirect('/login');
-  const mail = process.env.GF_AUTH_ACTIONS_ENABLED === 'closed-test';
+  const mail = authActionsEnabled();
   const factor = await factorStatus(user.email);
   return (
     <FirstScreen anchor>
@@ -27,11 +28,13 @@ export default async function AccountPage() {
             <p className="text-muted-foreground" data-testid="email-unverified">{t.mail.unverified} <a href="/account/verify-email">{t.mail.verifyNow}</a></p>
           ) : null}
         </header>
-        {factor ? <TotpPanel email={user.email} enabled={factor.enabled} required={factor.required} /> : null}
+        {factor ? <TotpPanel email={user.email} enabled={factor.enabled} required={!['user', 'developer'].includes(user.role)} /> : null}
         <PasskeyPanel />
         <PasswordHelp>
-          {mail && ['user', 'developer'].includes(user.role) ? (
+          {mail && ['user', 'developer'].includes(user.role) && !factor?.enabled ? (
             <p>{t.mail.passwordHelp} <a href="/account/reset-password">{t.mail.passwordHelpLink}</a></p>
+          ) : mail && factor?.enabled ? (
+            <p>{t.mail.passwordHelpFactor}</p>
           ) : (
             <p>{t.mail.passwordHelpOwner}</p>
           )}

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { t } from '../src/i18n/index.ts';
 import { ru } from '../src/i18n/ru.ts';
 import { browserFactorCall, completeTotp, csrfFromCookie, failureText, loadPending, otpauthUri, submitBackup,
-  submitPassword, submitTotp, type FactorCall, type FactorReply } from '../src/lib/factor-client.ts';
+  submitEnrolToken, submitPassword, submitTotp, panelFailureText, type FactorCall, type FactorReply } from '../src/lib/factor-client.ts';
 
 const script = (...replies: FactorReply[]): { call: FactorCall; calls: [string, Record<string, string>][] } => {
   const calls: [string, Record<string, string>][] = [];
@@ -89,4 +89,24 @@ test('i18n: ни один текст не пуст; тексты не раскр
   };
   walk(ru, 'ru');
   assert.doesNotMatch(t.auth.errorInvalid, /не найден|не существует|неизвестн/i);
+});
+
+test('токен оператора: уходит в теле (не в адресе), пробелы убираются; неверный, истёкший и погашенный - один текст', async () => {
+  const s = script({ status: 200, code: 'ok' });
+  assert.deepEqual(await submitEnrolToken(s.call, ' abc def\n'), { ok: true });
+  assert.deepEqual(s.calls, [['exchange', { token: 'abcdef' }]]);
+  // Сервер на все причины отвечает одним 401 - клиент не придумывает различий, даже если в теле что-то есть.
+  const wrong = await submitEnrolToken(script({ status: 401, code: 'invalid' }).call, 'x');
+  const expired = await submitEnrolToken(script({ status: 401, code: 'expired' }).call, 'y');
+  assert.deepEqual(wrong, expired);
+  assert.deepEqual(wrong, { ok: false, message: t.auth.tokenFailed });
+  assert.deepEqual(await submitEnrolToken(script({ status: 429 }).call, 'x'), { ok: false, message: t.auth.errorLimited });
+  assert.equal((await submitEnrolToken(script({ status: 200, code: 'weird' }).call, 'x')).ok, false);
+});
+
+test('панель /account: 401 (свежесть вышла) - "войдите заново", прочее - как везде', () => {
+  assert.equal(panelFailureText({ status: 401 }), t.totp.freshExpired);
+  assert.match(t.totp.freshExpired, /Войдите заново/);
+  assert.equal(panelFailureText({ status: 429 }), t.auth.errorLimited);
+  assert.equal(panelFailureText({ status: 500 }), t.totp.setupFailed);
 });

@@ -5,7 +5,7 @@ import { RecoveryCodes } from '@/components/recovery-codes.tsx';
 import { TotpEnrolment } from '@/components/totp-enrolment.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { t } from '@/i18n/index.ts';
-import { browserFactorCall, failureText } from '@/lib/factor-client.ts';
+import { browserFactorCall, panelFailureText } from '@/lib/factor-client.ts';
 
 /**
  * Второй фактор в /account: включить (QR + секрет, подтверждение кодом, коды один раз),
@@ -24,19 +24,19 @@ export function TotpPanel({ email, enabled, required }: { email: string; enabled
     setBusy(true); setError(null);
     const r = await call('setup', {});
     setBusy(false);
-    if (r.status === 200) setEnrolling(true); else setError(failureText(r, t.totp.setupFailed));
+    if (r.status === 200) setEnrolling(true); else setError(panelFailureText(r));
   }
   async function rotate(): Promise<void> {
     setBusy(true); setError(null);
     const r = await call('backup-rotate', {});
     setBusy(false);
-    if (r.status === 200 && r.codes) setCodes(r.codes); else setError(failureText(r, t.totp.setupFailed));
+    if (r.status === 200 && r.codes) setCodes(r.codes); else setError(panelFailureText(r));
   }
   async function disable(): Promise<void> {
     setBusy(true); setError(null);
     const r = await call('disable', {});
     setBusy(false);
-    if (r.status === 200) relogin(); else setError(failureText(r, t.totp.setupFailed));
+    if (r.status === 200) relogin(); else setError(panelFailureText(r));
   }
 
   return (

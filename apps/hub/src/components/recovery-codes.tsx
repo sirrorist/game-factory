@@ -22,7 +22,7 @@ export function RecoveryCodes({ codes, onClose }: { codes: string[] | null; onCl
       <label className="gf-check">
         <input type="checkbox" checked={saved} onChange={e => setSaved(e.target.checked)} data-testid="codes-saved" /> {t.totp.codesSaved}
       </label>
-      <Button disabled={!saved} onClick={() => { setSaved(false); onClose(); }} data-testid="codes-done">{t.totp.codesDone}</Button>
+      <Button type="button" disabled={!saved} onClick={() => { setSaved(false); onClose(); }} data-testid="codes-done">{t.totp.codesDone}</Button>
     </Popup>
   );
 }

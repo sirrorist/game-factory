@@ -140,9 +140,9 @@ services:
       # Три разных ключа (код сверяет байты): секрет входа, ключ факторов, ключ почты.
       GF_AUTH_FACTOR_KEY_FILE: /run/secrets/gf_auth_factor_key
       GF_AUTH_MAIL_KEY_FILE: /run/secrets/gf_auth_mail_key
-      # Письма (подтверждение, сброс): выключены, пока в .env нет closed-test (единственное
-      # включающее значение в коде). DISPATCHER=closed-test - только вместе с compose.mail.yml:
-      # без GF_MAIL_RELAY_URL хаб не стартует. docs/DEPLOY.md, раздел "Закрытый B".
+      # Письма (подтверждение, сброс): выключены, пока в .env нет on (D-074; closed-test - прежнее
+      # значение, тоже принимается). DISPATCHER=on - только вместе с compose.mail.yml: без
+      # GF_MAIL_RELAY_URL хаб не стартует. docs/DEPLOY.md, раздел "Закрытый B".
       GF_AUTH_ACTIONS_ENABLED: ${GF_AUTH_ACTIONS_ENABLED:-off}
       GF_AUTH_MAIL_DISPATCHER: ${GF_AUTH_MAIL_DISPATCHER:-off}
     # Пароля владельца базы у хаба нет вовсе: он только у db и migrate.

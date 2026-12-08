@@ -117,10 +117,10 @@ Workflow `docker.yml` - только при изменении `Dockerfile`, com
    `compose.yml.prev`). Почта - отдельно, по [HUB-MAIL-DEPLOYMENT.md](HUB-MAIL-DEPLOYMENT.md)
    (`mail_service_secret`, `resend_api_key`, образ шлюза, сети); до неё письма остаются выключены.
 3. **Режим в `.env`:** по умолчанию письма выключены - ничего не добавлять. Включение - строки из
-   [`deploy/auth.env.example`](../deploy/auth.env.example); `GF_AUTH_MAIL_DISPATCHER=closed-test`
-   только вместе с `compose.mail.yml`. Значение `closed-test` - единственное включающее в коде
-   (название историческое); для прода оно и нужно, пока владелец не решит иначе (D-072 - вход
-   только с фактором, письма - закрытый набор: подтверждение и сброс).
+   [`deploy/auth.env.example`](../deploy/auth.env.example): `GF_AUTH_ACTIONS_ENABLED=on` и
+   `GF_AUTH_MAIL_DISPATCHER=on` (D-074; прежнее `closed-test` код тоже принимает). Диспетчер - только
+   вместе с `compose.mail.yml`, иначе хаб не стартует. Действия включены, а диспетчер нет - хаб
+   пишет в журнал предупреждение: письма принимаются, но не уходят.
 4. **Выкат:** `gf-update --force` (он гонит `migrate` - роль `gf_auth` получит пароль - и `up -d`).
    Вручную: `docker compose up -d db && docker compose run --rm migrate && docker compose up -d hub play`;
    в выводе `migrate` - строка "ограниченная роль auth готова".
@@ -130,7 +130,7 @@ Workflow `docker.yml` - только при изменении `Dockerfile`, com
    ссылка открывается; в журнале хаба нет значений токенов.
 6. **Откат:** `GF_IMAGE_TAG=<предыдущий sha>` в `.env`, `compose.yml.prev` -> `compose.yml`,
    `gf-update --force`. Миграции расширяющие (D-051) - прежний хаб работает на новой схеме, секреты
-   не удалять. Только почта: убрать строки `closed-test` из `.env`, `up -d hub`.
+   не удалять. Только почта: убрать строки `on` из `.env`, `up -d hub`.
 
 Страховка: `tools/deploy.test.ts` сверяет, что каждая `GF_*_FILE`, которую читает код хаба и
 `migrate`, есть в `compose.prod.yml` с секретом.

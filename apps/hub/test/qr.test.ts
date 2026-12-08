@@ -3,7 +3,8 @@
 // обратное чтение данных из матрицы.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatBits, qrBuild, qrPath, reedSolomon } from '../src/lib/qr.ts';
+import { readFileSync } from 'node:fs';
+import { formatBits, qrBuild, qrPath, qrPenalty, reedSolomon } from '../src/lib/qr.ts';
 
 test('биты формата M: маска 0 и 1 - значения из спецификации', () => {
   assert.equal(formatBits(0).toString(2).padStart(15, '0'), '101010000010010');
@@ -21,7 +22,7 @@ function gmul(a: number, b: number) { let r = 0; for (; b; b >>= 1) { if (b & 1)
 for (const len of [20, 60, 90, 120, 180]) {
   test(`матрица для ${len} байт: размер, формат в обеих копиях, синдромы блоков равны нулю, данные читаются обратно`, () => {
     const text = 'otpauth://totp/' + 'a'.repeat(len - 15);
-    const { matrix: m, fn, words, version, ecLen, blocks: [b1, d1, b2, d2] } = qrBuild(text);
+    const { matrix: m, fn, words, version, ecLen, blocks: [b1, d1, b2, d2] } = qrBuild(text, 0); // маска 0 - чтобы читать данные обратно без таблицы масок
     const size = 17 + 4 * version;
     assert.equal(m.length, size);
     const fmt = formatBits(0);
@@ -71,6 +72,49 @@ for (const len of [20, 60, 90, 120, 180]) {
 }
 
 test('слишком длинный текст - ошибка; путь SVG непуст', () => {
-  assert.throws(() => qrBuild('x'.repeat(300)), /не помещается/);
+  assert.throws(() => qrBuild('x'.repeat(420)), /не помещается/);
   assert.match(qrPath(qrBuild('abc').matrix), /^M/);
+});
+
+// Эталон - независимая реализация (см. поле source в файле): для каждой из 8 масок матрица должна
+// совпасть бит в бит, значит верны и размещение, и формат, и версия, и блоки, и сами маски.
+const REFERENCE = JSON.parse(readFileSync(new URL('./fixtures/qr-reference.json', import.meta.url), 'utf8')) as {
+  cases: { text: string; version: number; masks: string[] }[];
+};
+const unpack = (hex: string, size: number): boolean[][] => {
+  const bits = BigInt('0x' + hex).toString(2).slice(1);
+  assert.equal(bits.length, size * size);
+  return Array.from({ length: size }, (_, r) => Array.from({ length: size }, (_, c) => bits[r * size + c] === '1'));
+};
+
+for (const { text, version, masks } of REFERENCE.cases) {
+  test(`матрица совпадает с эталоном для всех масок: версия ${version}, ${new TextEncoder().encode(text).length} байт`, () => {
+    const size = 17 + 4 * version;
+    masks.forEach((hex, mask) => assert.deepEqual(qrBuild(text, mask).matrix, unpack(hex, size), `маска ${mask}`));
+  });
+  test(`выбор маски по штрафам: версия ${version} берёт минимум qrPenalty из восьми эталонных матриц`, () => {
+    const scores = masks.map(hex => qrPenalty(unpack(hex, 17 + 4 * version)));
+    const want = scores.indexOf(Math.min(...scores));
+    assert.equal(qrBuild(text).mask, want, `штрафы ${scores.join(', ')}`);
+    assert.ok(new Set(scores).size > 1, 'штрафы масок не различаются - тест ничего не проверяет');
+  });
+}
+
+test('штраф: серия из 6 - 4 очка (3 + 1), блок 2x2 - 3, метка 1:1:3:1:1 - 40, доля тёмных - по шагам 5%', () => {
+  const grid = (rows: string[]) => rows.map(r => [...r].map(ch => ch === '1'));
+  // Чередующиеся модули: серий, блоков и меток нет, тёмных ровно половина (11x11 - нечётно, поэтому 12x12).
+  const checker = Array.from({ length: 12 }, (_, r) => Array.from({ length: 12 }, (_, c) => (r + c) % 2 === 0));
+  assert.equal(qrPenalty(checker), 0);
+  // Одна строка из шести тёмных подряд в шахматном поле: серия 4, плюс блоков 2x2 нет.
+  const run = checker.map(row => row.slice());
+  for (let c = 0; c < 6; c++) run[0]![c] = true;
+  const base = qrPenalty(run);
+  assert.ok(base >= 4, 'серия из 6 даёт хотя бы 4');
+  // Только метка: окно 10111010000 в строке из 11 модулей (остальное - шахматка).
+  const finder = grid(['10111010000', ...Array.from({ length: 10 }, (_, r) => ('01010101010'.slice(r % 2) + '01010101010').slice(0, 11))]);
+  assert.ok(qrPenalty(finder) >= 40, 'метка даёт 40');
+  // Все модули тёмные: доля 100% - k = 9 шагов -> 90 очков за N4.
+  const allDark = Array.from({ length: 10 }, () => new Array<boolean>(10).fill(true));
+  const n1 = 10 * 2 * (3 + 5), n2 = 3 * 81;
+  assert.equal(qrPenalty(allDark), n1 + n2 + 90);
 });

@@ -35,6 +35,14 @@ export function failureText(reply: FactorReply, invalid: string = t.auth.errorIn
   return invalid;
 }
 
+/**
+ * Действия панели /account требуют свежего входа (gf_b_fresh): отказ 401 - почти всегда истёкшая
+ * свежесть или сессия, поэтому текст - "войдите заново", а не общая неудача.
+ */
+export function panelFailureText(reply: FactorReply): string {
+  return reply.status === 401 ? t.totp.freshExpired : failureText(reply, t.totp.setupFailed);
+}
+
 export type LoginStep = { kind: 'done' } | { kind: 'totp' } | { kind: 'error'; message: string };
 
 /** Первый шаг для всех: тому, кому фактор не обязателен, сессию выдаёт этот же ответ. */
@@ -58,6 +66,12 @@ export async function submitBackup(call: FactorCall, email: string, code: string
   if (start.status !== 200) return { ok: false, message: failureText(start, t.auth.recoverFailed) };
   const reply = await call('recover', { email, code: code.trim() });
   return reply.status === 200 && reply.code === 'ok' ? { ok: true } : { ok: false, message: failureText(reply, t.auth.recoverFailed) };
+}
+
+/** Токен оператора (operator-enrol) -> кука включения; отказ один и тот же для неверного, истёкшего и погашенного. */
+export async function submitEnrolToken(call: FactorCall, token: string): Promise<{ ok: true } | { ok: false; message: string }> {
+  const reply = await call('exchange', { token: token.replace(/\s+/g, '') });
+  return reply.status === 200 && reply.code === 'ok' ? { ok: true } : { ok: false, message: failureText(reply, t.auth.tokenFailed) };
 }
 
 /** Секрет нового TOTP для текущей куки включения (setup или recover). */

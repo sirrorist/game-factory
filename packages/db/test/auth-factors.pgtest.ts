@@ -14,6 +14,14 @@ import { ensureAuthRole, ensureHubRole } from '../src/roles.ts';
 import { MIGRATIONS_DIR } from '../src/migrations.ts';
 
 const pg=new PGlite(), db=drizzle(pg,{schema});
+// Читает ролью-владельцем, затем возвращает прежнюю роль: store работает ролью gf_auth.
+const generation=async(id:string)=>{
+  const role=(await pg.query<{r:string}>('select current_user as r')).rows[0]!.r;
+  await pg.exec('reset role');
+  const g=Number((await pg.query<{g:number}>('select security_generation as g from public."user" where id=$1',[id])).rows[0]?.g);
+  if(role!==(await pg.query<{r:string}>('select current_user as r')).rows[0]!.r)await pg.exec(`set role ${role}`);
+  return g;
+};
 before(async()=>{await migrate(db,{migrationsFolder:MIGRATIONS_DIR});});
 after(()=>pg.close());
 async function fixture(role='owner') {
@@ -192,7 +200,9 @@ test('B: операторский enrolment одноразовый; pending/acti
     assert.equal(JSON.stringify(snapshot).includes(secret),false);
     const codes=backupCodes(f.id), attempt=bearerHash(randomBearer());
     assert.ok(await store.reserve(bearerHash(cookie),bearerHash(f.id),attempt));
+    const before=await generation(f.id);
     assert.equal(await store.complete(bearerHash(cookie),attempt,snapshot.factor,Math.floor(Date.now()/30_000),codes.hashes,randomUUID(),null),true);
+    assert.equal(await generation(f.id),before+1,'включение TOTP поднимает поколение ровно на 1');
     assert.equal(await store.complete(bearerHash(cookie),attempt,snapshot.factor,Math.floor(Date.now()/30_000),codes.hashes,randomUUID(),null),false);
     assert.equal(await store.snapshot(null,bearerHash(cookie)),null);
   } finally {await pg.exec('reset role');}
@@ -261,7 +271,9 @@ test('B: SQL-переход UV требует одноразовый конте�
       null,randomUUID(),randomBearer(),randomUUID(),codes.hashes,randomUUID()])).rows[0]?.v??null;
   assert.equal(await withoutContext(snapshot),null);
   assert.equal(await store.uvFinish(snapshot,0,bearerHash(randomBearer()),next,codes.hashes,randomUUID()),null);
+  const beforeUv=await generation(f.id);
   assert.deepEqual(await store.uvFinish(snapshot,0,bearerHash(cookie),next,codes.hashes,randomUUID()),{enrolled:true});
+  assert.equal(await generation(f.id),beforeUv+1,'включение UV поднимает поколение ровно на 1');
   assert.equal(await store.uvFinish(snapshot,0,bearerHash(cookie),next,codes.hashes,randomUUID()),null);
   const active=await store.uvSnapshot(credential);assert.ok(active);assert.equal(active.state,'active');
   assert.equal(await withoutContext(active),null,'без контекста вход по UV не выдаёт сессию');

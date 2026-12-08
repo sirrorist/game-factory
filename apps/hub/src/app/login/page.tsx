@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { FirstScreen } from '@/components/first-screen.tsx';
 import { buttonVariants } from '@/components/ui/button.tsx';
 import { hubAuth } from '@/lib/auth.ts';
+import { authActionsEnabled } from '@/lib/auth-modes.ts';
 import { currentUser } from '@/lib/session.ts';
 import { t } from '@/i18n/index.ts';
 import { LoginForm } from './login-form.tsx';
@@ -25,7 +26,7 @@ export default async function LoginPage() {
             {t.auth.loginNote}
           </p>
         </header>
-        {hubAuth() ? <LoginForm resetLink={process.env.GF_AUTH_ACTIONS_ENABLED === 'closed-test'} /> : (
+        {hubAuth() ? <LoginForm resetLink={authActionsEnabled()} /> : (
           <div className="gf-login-unavailable">
             <p className="text-muted-foreground" role="status">{t.auth.loginUnavailable}</p>
             <Link href="/" className={buttonVariants({ variant: 'outline' })}>{t.auth.toCatalog}</Link>

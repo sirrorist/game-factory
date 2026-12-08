@@ -411,10 +411,15 @@ BEGIN
   DELETE FROM public.passkey WHERE user_id=uid;
   DELETE FROM public.session WHERE user_id=uid;
   UPDATE auth_private.contexts SET state='spent' WHERE user_id=uid;
-  INSERT INTO public.auth_recovery_guards(user_id,enhanced_required) VALUES(uid,true)
-    ON CONFLICT(user_id) DO UPDATE SET enhanced_required=true;
-  -- Поколение поднимает триггер auth_recovery_guards (+1 на каждую запись в guards): второй ручной
-  -- UPDATE давал бы +2 (D-066, D-071: ровно +1).
+  -- Поколение ровно +1 (D-066, D-071): каждая запись в auth_recovery_guards поднимает его триггером,
+  -- а upsert по существующей строке - дважды (INSERT, потом UPDATE), поэтому пишем по случаям.
+  IF NOT EXISTS(SELECT 1 FROM public.auth_recovery_guards WHERE user_id=uid) THEN
+    INSERT INTO public.auth_recovery_guards(user_id,enhanced_required) VALUES(uid,true);
+  ELSIF EXISTS(SELECT 1 FROM public.auth_recovery_guards WHERE user_id=uid AND NOT enhanced_required) THEN
+    UPDATE public.auth_recovery_guards SET enhanced_required=true WHERE user_id=uid;
+  ELSE
+    UPDATE public."user" SET security_generation=security_generation+1 WHERE id=uid;
+  END IF;
   UPDATE public."user" SET updated_at=now_at WHERE id=uid RETURNING * INTO u;
   INSERT INTO auth_private.contexts(token_hash,user_id,generation,purpose,created_at,expires_at)
     VALUES(context_hash,uid,u.security_generation,'enrol-token',now_at,now_at+interval '5 minutes');
@@ -511,11 +516,18 @@ BEGIN
   UPDATE auth_private.factors SET state='active',last_step=accepted_step,expires_at=NULL WHERE id=f.id;
   DELETE FROM auth_private.backup_codes WHERE user_id=u.id;
   INSERT INTO auth_private.backup_codes(code_hash,user_id,set_id,created_at) SELECT h,u.id,set_id,now_at FROM unnest(code_hashes) h;
-  INSERT INTO public.auth_recovery_guards(user_id,enhanced_required) VALUES(u.id,true)
-    ON CONFLICT(user_id) DO UPDATE SET enhanced_required=true;
+  -- Поколение ровно +1 (D-066, D-071): каждая запись в auth_recovery_guards поднимает его триггером,
+  -- а upsert по существующей строке - дважды (INSERT, потом UPDATE), поэтому пишем по случаям.
+  IF NOT EXISTS(SELECT 1 FROM public.auth_recovery_guards WHERE user_id=u.id) THEN
+    INSERT INTO public.auth_recovery_guards(user_id,enhanced_required) VALUES(u.id,true);
+  ELSIF EXISTS(SELECT 1 FROM public.auth_recovery_guards WHERE user_id=u.id AND NOT enhanced_required) THEN
+    UPDATE public.auth_recovery_guards SET enhanced_required=true WHERE user_id=u.id;
+  ELSE
+    UPDATE public."user" SET security_generation=security_generation+1 WHERE id=u.id;
+  END IF;
   UPDATE auth_private.contexts SET state='spent' WHERE user_id=u.id;
   UPDATE auth_private.reservations SET finished_at=now_at WHERE id=attempt_id;
-  UPDATE public."user" SET security_generation=security_generation+1,updated_at=now_at WHERE id=u.id;
+  UPDATE public."user" SET updated_at=now_at WHERE id=u.id;
   RETURN true;
 END;
 $$;
@@ -789,10 +801,17 @@ BEGIN
     UPDATE auth_private.factors SET state='active',expires_at=NULL WHERE id=f.id;
     DELETE FROM auth_private.backup_codes WHERE user_id=u.id;
     INSERT INTO auth_private.backup_codes(code_hash,user_id,set_id,created_at) SELECT h,u.id,set_id,now_at FROM unnest(code_hashes) h;
-    INSERT INTO public.auth_recovery_guards(user_id,enhanced_required) VALUES(u.id,true)
-      ON CONFLICT(user_id) DO UPDATE SET enhanced_required=true;
+    -- Поколение ровно +1 (D-066, D-071): каждая запись в auth_recovery_guards поднимает его триггером,
+    -- а upsert по существующей строке - дважды (INSERT, потом UPDATE), поэтому пишем по случаям.
+    IF NOT EXISTS(SELECT 1 FROM public.auth_recovery_guards WHERE user_id=u.id) THEN
+      INSERT INTO public.auth_recovery_guards(user_id,enhanced_required) VALUES(u.id,true);
+    ELSIF EXISTS(SELECT 1 FROM public.auth_recovery_guards WHERE user_id=u.id AND NOT enhanced_required) THEN
+      UPDATE public.auth_recovery_guards SET enhanced_required=true WHERE user_id=u.id;
+    ELSE
+      UPDATE public."user" SET security_generation=security_generation+1 WHERE id=u.id;
+    END IF;
     UPDATE auth_private.contexts SET state='spent' WHERE user_id=u.id;
-    UPDATE public."user" SET security_generation=security_generation+1,updated_at=now_at WHERE id=u.id;
+    UPDATE public."user" SET updated_at=now_at WHERE id=u.id;
     RETURN jsonb_build_object('enrolled',true);
   END IF;
   IF f.state<>'active' OR c.purpose NOT IN ('reauth','uv-login') THEN RETURN NULL; END IF;
